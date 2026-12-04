@@ -34,11 +34,10 @@ def main() -> int:
         p = Path(sys.argv[1])
         if p.is_file():
             win.load_project_path(p)
-    if win.isMaximized():
+    if win.isMaximized() or getattr(win, "_pending_maximized", False):
         win.showMaximized()
     else:
         win.show()
-    win._apply_win32_taskbar_icon()
     win.raise_()
     win.activateWindow()
     return app.exec()

@@ -139,12 +139,16 @@ class PhonoryxMainWindow(QMainWindow):
     ) -> None:
         super().__init__()
         self.setWindowTitle("Untitled Workflow — Phonoryx Studio")
-        ico_path = os.path.join(get_base_dir(), "assets", "icons", "app_icon.ico")
-        if os.path.exists(ico_path):
-            self.setWindowIcon(QIcon(ico_path))
+        app = QApplication.instance()
+        app_icon = app.windowIcon() if isinstance(app, QApplication) else QIcon()
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
         else:
-            self.setWindowIcon(ui_icon("app_brand", 32))
-        self._apply_win32_taskbar_icon()
+            ico_path = os.path.join(get_base_dir(), "assets", "icons", "app_icon.ico")
+            if os.path.exists(ico_path):
+                self.setWindowIcon(QIcon(ico_path))
+            else:
+                self.setWindowIcon(ui_icon("app_brand", 32))
         self.setMinimumSize(780, 500)
         self.resize(1380, 820)
         screen = QApplication.primaryScreen()
@@ -171,6 +175,9 @@ class PhonoryxMainWindow(QMainWindow):
         self._closing = False
         self._ui_ready = False
         self._shown_once = False
+        self._win32_icon_applied = False
+        self._pending_maximized = False
+        self._processes_loaded = False
         self._cached_palette_width = 260
         self._cached_terminal_height = 210
         self._palette_visible = True
@@ -217,10 +224,15 @@ class PhonoryxMainWindow(QMainWindow):
         self._build_status_strip()
         self._connect_signals()
 
-        self.refresh_devices_and_processes()
+        self._refresh_devices_catalog()
         if restore_cache:
             self.load_workspace_cache()
         self._sync_window_title()
+
+        if self._has_named_app_capture() and not self._processes_loaded:
+            self._ensure_processes_populated()
+        else:
+            QTimer.singleShot(0, self._ensure_processes_populated)
 
         if auto_start:
             self.start_engine()
@@ -687,6 +699,7 @@ class PhonoryxMainWindow(QMainWindow):
         if 0 <= term_tab < self.bottom_panel.tabs.count():
             self.bottom_panel.tabs.setCurrentIndex(term_tab)
 
+        self._pending_maximized = is_max
         self._pending_ui_restore = {
             "window_maximized": is_max,
             "palette_visible": pal_vis,
@@ -694,7 +707,7 @@ class PhonoryxMainWindow(QMainWindow):
             "terminal_visible": term_vis,
             "terminal_height": term_h,
         }
-        self._apply_pending_ui_restore(include_maximized=is_max)
+        self._apply_pending_ui_restore(include_maximized=False)
 
     # ----- Workflow Tabs & Dirty (*) State -----
 
@@ -904,6 +917,7 @@ class PhonoryxMainWindow(QMainWindow):
 
     def _rebuild_workflow_tab_bar(self, active_idx: int) -> None:
         self.workflow_tabs.blockSignals(True)
+        self.workflow_tabs.begin_batch()
         try:
             while self.workflow_tabs.count() > 0:
                 self.workflow_tabs.removeTab(0)
@@ -912,6 +926,7 @@ class PhonoryxMainWindow(QMainWindow):
             if 0 <= active_idx < len(self._tabs):
                 self.workflow_tabs.setCurrentIndex(active_idx)
         finally:
+            self.workflow_tabs.end_batch()
             self.workflow_tabs.blockSignals(False)
 
     def _close_tab_by_id(self, tab_id: int) -> None:
@@ -1058,11 +1073,36 @@ class PhonoryxMainWindow(QMainWindow):
                         "ERROR", f"Graph sync error ({tab.base_title()}): {err}"
                     )
 
+    def _refresh_devices_catalog(self) -> None:
+        self._devices = self.engine.enumerate_devices()
+        self._last_device_seq = self.engine.device_change_seq()
+        avail_ids = {d.id for d in self._devices}
+        for tab in self._tabs:
+            for node in tab.project.nodes.values():
+                if node.device_id:
+                    node.device_available = node.device_id in avail_ids
+        self.left_panel.set_devices(self._devices)
+        self.canvas.update_catalog(self._devices, self._processes)
+        self.bottom_panel.update_devices_table(self._devices)
+        self.bottom_panel.push_native_logs(self.engine.poll_logs())
+
+    def _ensure_processes_populated(self) -> None:
+        if self._closing or self._processes_loaded or self.engine is None:
+            return
+        self._processes = self.engine.enumerate_processes()
+        self._last_proc_poll_ts = time.monotonic()
+        self._processes_loaded = True
+        changed_tabs = self._resolve_app_capture_across_tabs(log_reconnections=True)
+        self.left_panel.set_processes(self._processes)
+        self.canvas.update_catalog(self._devices, self._processes)
+        self._resync_running_tabs(changed_tabs)
+
     def refresh_devices_and_processes(self, log_feedback: bool = False) -> None:
         self._devices = self.engine.enumerate_devices()
         self._processes = self.engine.enumerate_processes()
         self._last_device_seq = self.engine.device_change_seq()
         self._last_proc_poll_ts = time.monotonic()
+        self._processes_loaded = True
 
         avail_ids = {d.id for d in self._devices}
         resync_tabs: List[WorkflowTabState] = []
@@ -1116,13 +1156,16 @@ class PhonoryxMainWindow(QMainWindow):
         tab = self._active_tab()
         eng = tab.engine
         if eng is not None and eng.start():
-            self._processes = self.engine.enumerate_processes()
-            self._last_proc_poll_ts = time.monotonic()
-            changes = resolve_project_process_bindings(tab.project, self._processes)
-            if changes:
-                self._log_process_binding_changes(tab.base_title(), changes)
-                self.left_panel.set_processes(self._processes)
-                self.canvas.update_catalog(self._devices, self._processes)
+            if self._has_named_app_capture():
+                if not self._processes_loaded or (time.monotonic() - self._last_proc_poll_ts) >= 0.25:
+                    self._processes = self.engine.enumerate_processes()
+                    self._last_proc_poll_ts = time.monotonic()
+                    self._processes_loaded = True
+                    self.left_panel.set_processes(self._processes)
+                changes = resolve_project_process_bindings(tab.project, self._processes)
+                if changes:
+                    self._log_process_binding_changes(tab.base_title(), changes)
+                    self.canvas.update_catalog(self._devices, self._processes)
             self._sync_run_button(True)
             self.sync_graph_to_engine()
             self._sync_tab_visual(idx, force=True)
@@ -1357,7 +1400,8 @@ class PhonoryxMainWindow(QMainWindow):
                             rtab.engine = prev_active_eng
                             rtab.owns_engine = prev_active_owns
                         else:
-                            rtab.engine = self._create_tab_engine()
+                            # Defer C++ engine creation for inactive tabs until activated
+                            rtab.engine = None
                             rtab.owns_engine = True
                     self._tabs = restored_tabs
                     for old_t in prev_tabs[1:]:
@@ -1387,9 +1431,12 @@ class PhonoryxMainWindow(QMainWindow):
                     self._tabs[idx].dirty = bool(raw.get("dirty", False)) and rest_path is not None
                     self._tabs[idx].view_state = dict(vp) if isinstance(vp, dict) else None
 
-            self._processes = self.engine.enumerate_processes()
-            self._last_proc_poll_ts = time.monotonic()
-            self._resolve_app_capture_across_tabs(log_reconnections=True)
+            if self._has_named_app_capture():
+                self._processes = self.engine.enumerate_processes()
+                self._last_proc_poll_ts = time.monotonic()
+                self._processes_loaded = True
+                self.left_panel.set_processes(self._processes)
+                self._resolve_app_capture_across_tabs(log_reconnections=True)
             self.canvas.rebuild_from_project()
             self.canvas.update_catalog(self._devices, self._processes)
             if isinstance(vp, dict):
@@ -1504,9 +1551,12 @@ class PhonoryxMainWindow(QMainWindow):
                 self._tabs[idx].file_path = path
                 self._tabs[idx].dirty = False
                 self._refresh_tab_title(idx)
-            self._processes = self.engine.enumerate_processes()
-            self._last_proc_poll_ts = time.monotonic()
-            self._resolve_app_capture_across_tabs(log_reconnections=True)
+            if self._has_named_app_capture():
+                self._processes = self.engine.enumerate_processes()
+                self._last_proc_poll_ts = time.monotonic()
+                self._processes_loaded = True
+                self.left_panel.set_processes(self._processes)
+                self._resolve_app_capture_across_tabs(log_reconnections=True)
             self.canvas.rebuild_from_project()
             self.canvas.update_catalog(self._devices, self._processes)
             extra = raw.get("extra") if isinstance(raw.get("extra"), dict) else {}
@@ -1651,7 +1701,9 @@ class PhonoryxMainWindow(QMainWindow):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        self._apply_win32_taskbar_icon()
+        if not self._win32_icon_applied:
+            self._win32_icon_applied = True
+            self._apply_win32_taskbar_icon()
         if not self._shown_once:
             self._shown_once = True
             self._apply_pending_ui_restore(include_maximized=True)

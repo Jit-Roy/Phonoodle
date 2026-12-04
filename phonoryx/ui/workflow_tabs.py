@@ -146,9 +146,24 @@ class WorkflowTabBar(QWidget):
         self._drag_press_pos = QPoint()
         self._drag_offset_x: int = 0
         self._anims: Dict[_WorkflowTabItem, QPropertyAnimation] = {}
+        self._batch_depth: int = 0
 
         self.setFixedHeight(32)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+
+    def begin_batch(self) -> None:
+        if self._batch_depth == 0:
+            self.setUpdatesEnabled(False)
+        self._batch_depth += 1
+
+    def end_batch(self) -> None:
+        if self._batch_depth <= 0:
+            return
+        self._batch_depth -= 1
+        if self._batch_depth == 0:
+            self._sync_selection_styles()
+            self._relayout(animate=False)
+            self.setUpdatesEnabled(True)
 
     # ----- QTabBar-compatible API -----
 
@@ -291,6 +306,8 @@ class WorkflowTabBar(QWidget):
         return self.sizeHint()
 
     def _sync_selection_styles(self) -> None:
+        if self._batch_depth > 0:
+            return
         for i, item in enumerate(self._items):
             item.set_selected(i == self._current_index)
 
@@ -303,6 +320,8 @@ class WorkflowTabBar(QWidget):
         return xs
 
     def _relayout(self, animate: bool = False) -> None:
+        if self._batch_depth > 0:
+            return
         xs = self._target_positions()
         total_w = xs[-1] + self._items[-1].width() if self._items else 0
         self.setFixedWidth(max(1, total_w))

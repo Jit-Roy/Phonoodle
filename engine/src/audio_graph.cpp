@@ -13,7 +13,11 @@
 namespace af {
 
 bool AudioEngine::is_source_node(int32_t type) noexcept {
-    return type >= AF_NODE_APP_CAPTURE && type <= AF_NODE_VIRTUAL_INPUT;
+    return type == AF_NODE_APP_CAPTURE
+        || type == AF_NODE_SYSTEM_CAPTURE
+        || type == AF_NODE_MIC_INPUT
+        || type == AF_NODE_VIRTUAL_INPUT
+        || type == AF_NODE_AUDIO_PLAYER;
 }
 
 bool AudioEngine::is_output_node(int32_t type) noexcept {
@@ -28,7 +32,6 @@ AudioEngine::AudioEngine(uint32_t sample_rate, uint32_t block_frames)
     stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     master_tick_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     device_mgr_.initialize();
-    device_mgr_.enumerate_devices();
 }
 
 AudioEngine::~AudioEngine() {
@@ -302,10 +305,10 @@ bool AudioEngine::apply_graph_json(const char* json_text, std::string& err_out) 
         }
 
         const bool is_test_uri = (s.device_id.rfind("test://", 0) == 0);
-        const bool is_tts = (s.type == AF_NODE_TTS || s.device_id.rfind("tts://", 0) == 0);
-        if (is_test_uri || is_tts) {
+        const bool is_player = (s.type == AF_NODE_AUDIO_PLAYER || s.device_id.rfind("player://", 0) == 0);
+        if (is_test_uri || is_player) {
             if (!res.test_in_ring && is_source_node(s.type)) {
-                const size_t ring_cap = is_tts ? 524288 : 32768;
+                const size_t ring_cap = is_player ? 524288 : 32768;
                 res.test_in_ring = std::make_shared<StereoRingBuffer>(ring_cap);
             }
             if (!res.test_out_ring && is_output_node(s.type)) {
@@ -319,7 +322,7 @@ bool AudioEngine::apply_graph_json(const char* json_text, std::string& err_out) 
                 res.endpoint->stop();
                 res.endpoint.reset();
             }
-            if (!is_test_uri && !is_tts) {
+            if (!is_test_uri && !is_player) {
                 if (s.type == AF_NODE_APP_CAPTURE) {
                     res.endpoint = std::make_shared<WasapiEndpointWorker>(
                         s.id, EndpointMode::ProcessLoopback, "", s.pid, sample_rate_, &logs_);

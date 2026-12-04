@@ -16,6 +16,11 @@ static const PROPERTYKEY AF_PKEY_AudioEndpoint_FormFactor = {
     {0x1da5d803, 0xd492, 0x4edd, {0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}},
     0
 };
+// PKEY_AudioEngine_DeviceFormat = {f19f064d-082c-4e27-bc73-6882a1bb8e4c}, 0
+static const PROPERTYKEY AF_PKEY_AudioEngine_DeviceFormat = {
+    {0xf19f064d, 0x082c, 0x4e27, {0xbc, 0x73, 0x68, 0x82, 0xa1, 0xbb, 0x8e, 0x4c}},
+    0
+};
 
 class DeviceManager::NotificationClient final : public IMMNotificationClient {
 public:
@@ -196,6 +201,7 @@ std::vector<af_device_info_t> DeviceManager::enumerate_devices() {
 
         UINT count = 0;
         collection->GetCount(&count);
+        results.reserve(results.size() + count);
         for (UINT i = 0; i < count; ++i) {
             IMMDevice* dev = nullptr;
             if (FAILED(collection->Item(i, &dev)) || !dev) continue;
@@ -232,22 +238,34 @@ std::vector<af_device_info_t> DeviceManager::enumerate_devices() {
                     form_factor = pv.ulVal;
                 }
                 PropVariantClear(&pv);
+
+                // Read device mix format from property store directly to avoid activating sleeping drivers.
+                PropVariantInit(&pv);
+                if (SUCCEEDED(props->GetValue(AF_PKEY_AudioEngine_DeviceFormat, &pv)) &&
+                    pv.vt == VT_BLOB && pv.blob.cbSize >= sizeof(WAVEFORMATEX) && pv.blob.pBlobData) {
+                    const auto* wfx = reinterpret_cast<const WAVEFORMATEX*>(pv.blob.pBlobData);
+                    info.sample_rate = wfx->nSamplesPerSec;
+                    info.channels = wfx->nChannels;
+                }
+                PropVariantClear(&pv);
                 props->Release();
             }
 
             info.is_virtual = is_virtual_device_name(info.name) ? 1 : 0;
             info.role_hint = map_role_hint(flow, form_factor, info.is_virtual != 0);
 
-            IAudioClient* client = nullptr;
-            if (SUCCEEDED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
-                                        reinterpret_cast<void**>(&client))) && client) {
-                WAVEFORMATEX* wfx = nullptr;
-                if (SUCCEEDED(client->GetMixFormat(&wfx)) && wfx) {
-                    info.sample_rate = wfx->nSamplesPerSec;
-                    info.channels = wfx->nChannels;
-                    CoTaskMemFree(wfx);
+            if (info.sample_rate == 0 || info.channels == 0) {
+                IAudioClient* client = nullptr;
+                if (SUCCEEDED(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                            reinterpret_cast<void**>(&client))) && client) {
+                    WAVEFORMATEX* wfx = nullptr;
+                    if (SUCCEEDED(client->GetMixFormat(&wfx)) && wfx) {
+                        info.sample_rate = wfx->nSamplesPerSec;
+                        info.channels = wfx->nChannels;
+                        CoTaskMemFree(wfx);
+                    }
+                    client->Release();
                 }
-                client->Release();
             }
 
             results.push_back(info);

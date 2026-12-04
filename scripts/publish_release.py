@@ -61,7 +61,7 @@ def main():
             sys.exit(1)
 
     release_body = (
-        "## Phonoryx v2 (Lite Release)\n\n"
+        "## Phonoryx v2\n\n"
         "Lightweight, real-time, ultra-low latency audio graph routing and sound management engine for Windows.\n\n"
         "### What's New in v2\n"
         "- **Audio Player Node**: Real-time switch-triggered audio playback supporting MP3, WAV, FLAC, and OGG with seamless repeat looping.\n"

@@ -39,8 +39,8 @@ typedef enum af_node_type_t {
     AF_NODE_APP_CAPTURE = 1,
     AF_NODE_SYSTEM_CAPTURE = 2,
     AF_NODE_MIC_INPUT = 3,
-    AF_NODE_TTS = 4,
     AF_NODE_VIRTUAL_INPUT = 5,
+    AF_NODE_AUDIO_PLAYER = 6,
 
     /* Processing nodes */
     AF_NODE_VOLUME = 101,
@@ -179,7 +179,7 @@ AF_API int32_t af_poll_logs(
     af_log_entry_t* out_logs,
     int32_t max_logs);
 
-/* Audio frame streaming / injection for Source nodes (e.g. TTS, test harness) */
+/* Audio frame streaming / injection for Source nodes (e.g. Audio Player, test harness) */
 AF_API int32_t af_push_source_audio(
     af_engine_t* engine,
     uint64_t node_id,

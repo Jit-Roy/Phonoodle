@@ -788,11 +788,11 @@ void test_slaved_clock_cadence_and_unusual_device_periods() {
     std::printf("[PASS] test_slaved_clock_cadence_and_unusual_device_periods (10ms=1bl, 20ms=2bl, 40ms=4bl, watchdog=100-140ms)\n");
 }
 
-void test_tts_node_and_audio_push() {
+void test_audio_player_node_and_audio_push() {
     af::AudioEngine eng(48000, 480);
     const char* graph = R"({
         "nodes": [
-            { "id": 1, "type": 4, "device_id": "tts://realistic-air", "volume": 1.0 },
+            { "id": 1, "type": 6, "device_id": "player://1", "volume": 1.0 },
             { "id": 2, "type": 101, "volume": 1.0 },
             { "id": 3, "type": 201, "device_id": "test://out" }
         ],
@@ -802,7 +802,7 @@ void test_tts_node_and_audio_push() {
         ]
     })";
     std::string err;
-    CHECK(eng.apply_graph_json(graph, err), "apply graph with TTS source node");
+    CHECK(eng.apply_graph_json(graph, err), "apply graph with Audio Player source node");
 
     // Injected 960 frames (2 blocks) of known audio
     std::vector<float> in_audio(960 * 2);
@@ -812,7 +812,7 @@ void test_tts_node_and_audio_push() {
     }
 
     int32_t pushed = eng.push_source_audio(1, in_audio.data(), 960);
-    CHECK(pushed == 960, "pushed exact 960 frames into TTS ring buffer");
+    CHECK(pushed == 960, "pushed exact 960 frames into Audio Player ring buffer");
 
     // Process two blocks
     eng.process_one_tick_for_test();
@@ -827,7 +827,7 @@ void test_tts_node_and_audio_push() {
     // Clear source audio
     CHECK(eng.clear_source_audio(1), "clear_source_audio succeeds");
 
-    std::printf("[PASS] test_tts_node_and_audio_push\n");
+    std::printf("[PASS] test_audio_player_node_and_audio_push\n");
 }
 
 } // namespace
@@ -849,7 +849,7 @@ int main() {
     test_parameter_sanitization_and_output_limiter();
     test_slaved_primary_output_clocking();
     test_slaved_clock_cadence_and_unusual_device_periods();
-    test_tts_node_and_audio_push();
+    test_audio_player_node_and_audio_push();
 
     if (g_failures > 0) {
         std::fprintf(stderr, "Phonoryx C++ tests FAILED (%d failures)\n", g_failures);

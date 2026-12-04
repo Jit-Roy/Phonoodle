@@ -115,6 +115,7 @@ std::unordered_map<DWORD, SessionMetrics> collect_audio_sessions() {
 
 std::vector<af_process_info_t> ProcessManager::enumerate_processes() {
     std::vector<af_process_info_t> out;
+    out.reserve(256);
 
     WindowEnumState win_state;
     EnumWindows(enum_windows_cb, reinterpret_cast<LPARAM>(&win_state));

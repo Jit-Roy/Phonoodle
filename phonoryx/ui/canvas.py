@@ -674,16 +674,6 @@ class NodeItem(QGraphicsObject):
         self.cmb_map_r: Optional[QComboBox] = None
         self.eq_sliders: List[QSlider] = []
         self.lbl_eq_vals: List[QLabel] = []
-        self.edit_tts_text: Optional[QPlainTextEdit] = None
-        self.edit_tts_ref_text: Optional[QPlainTextEdit] = None
-        self.edit_tts_voice: Optional[QLineEdit] = None
-        self.btn_tts_browse_voice: Optional[QPushButton] = None
-        self.btn_tts_speak: Optional[QPushButton] = None
-        self.btn_tts_replay: Optional[QPushButton] = None
-        self.btn_tts_stop: Optional[QPushButton] = None
-        self.lbl_tts_status: Optional[QLabel] = None
-        self.edit_tts_output_dir: Optional[QLineEdit] = None
-        self.btn_tts_browse_dir: Optional[QPushButton] = None
         # Audio Player node widgets
         self.edit_player_file: Optional[QLineEdit] = None
         self.btn_player_browse: Optional[QPushButton] = None
@@ -714,7 +704,7 @@ class NodeItem(QGraphicsObject):
         """Compute minimum non-clipping node content size (ComfyUI computeSize pattern)."""
         min_w = (
             264.0
-            if self.model.node_type in (NodeType.TTS, NodeType.AUDIO_PLAYER)
+            if self.model.node_type == NodeType.AUDIO_PLAYER
             else (
                 240.0
                 if self.model.node_type
@@ -845,156 +835,6 @@ class NodeItem(QGraphicsObject):
             row.addWidget(lbl)
             row.addWidget(self.cmb_process, 1)
             lay.addLayout(row)
-
-        if nt == NodeType.TTS:
-            has_widgets = True
-            self.edit_tts_text = QPlainTextEdit(root)
-            self.edit_tts_text.setPlaceholderText("Type text to synthesize...")
-            self.edit_tts_text.setPlainText(self.model.text)
-            self.edit_tts_text.setFixedHeight(54)
-            self.edit_tts_text.setStyleSheet(
-                "QPlainTextEdit { background-color: #161616; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; padding: 4px; font-size: 11px; }"
-                "QPlainTextEdit:focus { border: 1px solid #A071EE; }"
-            )
-            self.edit_tts_text.textChanged.connect(self._on_tts_text_changed)
-            lay.addWidget(self.edit_tts_text)
-
-            v_row = QHBoxLayout()
-            v_row.setContentsMargins(0, 0, 0, 0)
-            v_row.setSpacing(6)
-            v_lbl = QLabel("Ref Audio", root)
-            v_lbl.setFixedWidth(52)
-            v_lbl.setStyleSheet("color: #BCBCBC; font-size: 10px;")
-            self.edit_tts_voice = QLineEdit(root)
-            self.edit_tts_voice.setPlaceholderText("Ref audio (.wav, .mp3)...")
-            self.edit_tts_voice.setText(self.model.voice_profile_path)
-            self.edit_tts_voice.setStyleSheet(
-                "QLineEdit { background-color: #161616; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; padding: 2px 4px; font-size: 10px; }"
-                "QLineEdit:focus { border: 1px solid #A071EE; }"
-            )
-            self.edit_tts_voice.textChanged.connect(self._on_tts_voice_text_changed)
-            self.btn_tts_browse_voice = QPushButton("📁", root)
-            self.btn_tts_browse_voice.setFixedWidth(26)
-            self.btn_tts_browse_voice.setToolTip("Browse reference audio file (.wav, .mp3, .flac, etc.)")
-            self.btn_tts_browse_voice.setStyleSheet(
-                "QPushButton { background-color: #2D2D2D; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; font-size: 11px; padding: 2px 0px; }"
-                "QPushButton:hover { background-color: #383838; border-color: #555555; }"
-            )
-            self.btn_tts_browse_voice.clicked.connect(self._on_tts_browse_voice_clicked)
-            v_row.addWidget(v_lbl)
-            v_row.addWidget(self.edit_tts_voice, 1)
-            v_row.addWidget(self.btn_tts_browse_voice)
-            lay.addLayout(v_row)
-
-            ref_row = QHBoxLayout()
-            ref_row.setContentsMargins(0, 0, 0, 0)
-            ref_row.setSpacing(6)
-            ref_lbl = QLabel("Ref Text", root)
-            ref_lbl.setFixedWidth(52)
-            ref_lbl.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-            ref_lbl.setStyleSheet("color: #BCBCBC; font-size: 10px; padding-top: 2px;")
-            self.edit_tts_ref_text = QPlainTextEdit(root)
-            self.edit_tts_ref_text.setPlaceholderText("Ref voice transcript...")
-            self.edit_tts_ref_text.setPlainText(self.model.reference_text)
-            self.edit_tts_ref_text.setFixedHeight(56)
-            self.edit_tts_ref_text.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-            self.edit_tts_ref_text.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            self.edit_tts_ref_text.setStyleSheet(
-                "QPlainTextEdit { background-color: #161616; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; padding: 2px 4px; font-size: 10px; }"
-                "QPlainTextEdit:focus { border: 1px solid #A071EE; }"
-                "QScrollBar:vertical { background: #141414; width: 6px; border-radius: 3px; }"
-                "QScrollBar::handle:vertical { background: #383838; min-height: 16px; border-radius: 3px; }"
-                "QScrollBar::handle:vertical:hover { background: #606060; }"
-                "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
-            )
-            self.edit_tts_ref_text.textChanged.connect(self._on_tts_ref_text_changed)
-            ref_row.addWidget(ref_lbl)
-            ref_row.addWidget(self.edit_tts_ref_text, 1)
-            lay.addLayout(ref_row)
-
-            dir_row = QHBoxLayout()
-            dir_row.setContentsMargins(0, 0, 0, 0)
-            dir_row.setSpacing(6)
-            dir_lbl = QLabel("Save Dir", root)
-            dir_lbl.setFixedWidth(52)
-            dir_lbl.setStyleSheet("color: #BCBCBC; font-size: 10px;")
-            self.edit_tts_output_dir = QLineEdit(root)
-            self.edit_tts_output_dir.setPlaceholderText("Save folder (optional)...")
-            self.edit_tts_output_dir.setText(self.model.output_dir)
-            self.edit_tts_output_dir.setStyleSheet(
-                "QLineEdit { background-color: #161616; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; padding: 2px 4px; font-size: 10px; }"
-                "QLineEdit:focus { border: 1px solid #A071EE; }"
-            )
-            self.edit_tts_output_dir.textChanged.connect(self._on_tts_output_dir_changed)
-            self.btn_tts_browse_dir = QPushButton("📁", root)
-            self.btn_tts_browse_dir.setFixedWidth(26)
-            self.btn_tts_browse_dir.setToolTip("Select folder to automatically save synthesized audio (.wav)")
-            self.btn_tts_browse_dir.setStyleSheet(
-                "QPushButton { background-color: #2D2D2D; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; font-size: 11px; padding: 2px 0px; }"
-                "QPushButton:hover { background-color: #383838; border-color: #555555; }"
-            )
-            self.btn_tts_browse_dir.clicked.connect(self._on_tts_browse_dir_clicked)
-            dir_row.addWidget(dir_lbl)
-            dir_row.addWidget(self.edit_tts_output_dir, 1)
-            dir_row.addWidget(self.btn_tts_browse_dir)
-            lay.addLayout(dir_row)
-
-            act_row = QHBoxLayout()
-            act_row.setContentsMargins(0, 0, 0, 0)
-            act_row.setSpacing(6)
-
-            self.btn_tts_speak = QPushButton("Speak", root)
-            self.btn_tts_speak.setIcon(ui_icon("play_btn", 12))
-            self.btn_tts_speak.setStyleSheet(
-                "QPushButton { background-color: #7719AA; color: #FFFFFF; font-weight: bold; "
-                "border: 1px solid #A071EE; border-radius: 4px; padding: 3px 6px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #8E24AA; }"
-                "QPushButton:disabled { background-color: #2D2D2D; color: #666666; border-color: #383838; }"
-            )
-            self.btn_tts_speak.clicked.connect(self._on_tts_speak_clicked)
-
-            self.btn_tts_replay = QPushButton("Replay", root)
-            self.btn_tts_replay.setToolTip("Replay the synthesized audio buffer again without re-running model")
-            self.btn_tts_replay.setStyleSheet(
-                "QPushButton { background-color: #2D2D2D; color: #EDEDED; font-weight: bold; "
-                "border: 1px solid #383838; border-radius: 4px; padding: 3px 6px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #3D3D3D; border-color: #666666; }"
-            )
-            self.btn_tts_replay.clicked.connect(self._on_tts_replay_clicked)
-
-            self.btn_tts_stop = QPushButton("Stop", root)
-            self.btn_tts_stop.setIcon(ui_icon("stop_btn", 12))
-            self.btn_tts_stop.setStyleSheet(
-                "QPushButton { background-color: #451216; color: #FCA5A5; "
-                "border: 1px solid #7F1D1D; border-radius: 4px; padding: 3px 6px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #5C181E; }"
-                "QPushButton:disabled { background-color: #2D2D2D; color: #666666; border-color: #383838; }"
-            )
-            self.btn_tts_stop.setEnabled(False)
-            self.btn_tts_stop.clicked.connect(self._on_tts_stop_clicked)
-
-            act_row.addWidget(self.btn_tts_speak)
-            act_row.addWidget(self.btn_tts_replay)
-            act_row.addWidget(self.btn_tts_stop)
-
-            self.lbl_tts_status = QLabel("Ready", root)
-            self.lbl_tts_status.setStyleSheet("color: #8A8A8A; font-size: 10px;")
-            self.lbl_tts_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            act_row.addWidget(self.lbl_tts_status, 1)
-            lay.addLayout(act_row)
-
-            from phonoryx.tts_service import tts_manager
-            tts_manager.worker_started.connect(self._on_tts_manager_started)
-            tts_manager.worker_progress.connect(self._on_tts_manager_progress)
-            tts_manager.worker_finished.connect(self._on_tts_manager_finished)
-            tts_manager.worker_error.connect(self._on_tts_manager_error)
-            tts_manager.worker_stopped.connect(self._on_tts_manager_stopped)
 
         if nt == NodeType.AUDIO_PLAYER:
             has_widgets = True
@@ -1317,14 +1157,6 @@ class NodeItem(QGraphicsObject):
                 val_db = self.model.eq_gains_db[idx] if idx < len(self.model.eq_gains_db) else 0.0
                 sl.setValue(int(round(val_db * 10)))
                 self.lbl_eq_vals[idx].setText(f"{val_db:+.1f} dB")
-            if self.edit_tts_text is not None and self.edit_tts_text.toPlainText() != self.model.text:
-                self.edit_tts_text.setPlainText(self.model.text)
-            if self.edit_tts_ref_text is not None and self.edit_tts_ref_text.toPlainText() != self.model.reference_text:
-                self.edit_tts_ref_text.setPlainText(self.model.reference_text)
-            if self.edit_tts_voice is not None and self.edit_tts_voice.text() != self.model.voice_profile_path:
-                self.edit_tts_voice.setText(self.model.voice_profile_path)
-            if self.edit_tts_output_dir is not None and self.edit_tts_output_dir.text() != self.model.output_dir:
-                self.edit_tts_output_dir.setText(self.model.output_dir)
             if self.edit_player_file is not None:
                 fname = os.path.basename(self.model.file_path) if self.model.file_path else ""
                 if self.edit_player_file.text() != fname:
@@ -1421,169 +1253,6 @@ class NodeItem(QGraphicsObject):
             self.lbl_eq_vals[band].setText(f"{db:+.1f} dB")
         self.canvas.float_param_changed.emit(self.model.id, f"eq_band_{band}", db)
         self.canvas.workspace_modified.emit()
-
-    def _on_tts_voice_text_changed(self) -> None:
-        if self._updating_widgets or self.edit_tts_voice is None:
-            return
-        path = self.edit_tts_voice.text().strip()
-        self.model.voice_profile_path = path
-        if path:
-            from phonoryx.tts_service import extract_reference_text_from_profile
-            cached = extract_reference_text_from_profile(path)
-            if cached and not self.model.reference_text:
-                self.model.reference_text = cached
-                if self.edit_tts_ref_text is not None:
-                    self.edit_tts_ref_text.setPlainText(cached)
-        self.canvas.workspace_modified.emit()
-
-    def _on_tts_text_changed(self) -> None:
-        if self._updating_widgets or self.edit_tts_text is None:
-            return
-        self.model.text = self.edit_tts_text.toPlainText()
-        self.canvas.workspace_modified.emit()
-
-    def _on_tts_ref_text_changed(self) -> None:
-        if self._updating_widgets or self.edit_tts_ref_text is None:
-            return
-        self.model.reference_text = self.edit_tts_ref_text.toPlainText()
-        self.canvas.workspace_modified.emit()
-
-    def _on_tts_browse_voice_clicked(self) -> None:
-        from phonoryx.tts_service import extract_reference_text_from_profile, resolve_voice_dir
-        start_dir = (
-            os.path.dirname(self.model.voice_profile_path)
-            if self.model.voice_profile_path and os.path.exists(self.model.voice_profile_path)
-            else str(resolve_voice_dir())
-        )
-        path, _ = QFileDialog.getOpenFileName(
-            None,
-            "Select Reference Audio",
-            start_dir,
-            "Audio Files (*.wav *.mp3 *.flac *.ogg *.pt);;WAV Audio (*.wav);;MP3 Audio (*.mp3);;All Files (*.*)",
-        )
-        if path:
-            self.model.voice_profile_path = path
-            if self.edit_tts_voice is not None:
-                self.edit_tts_voice.setText(path)
-            cached = extract_reference_text_from_profile(path)
-            if cached and not self.model.reference_text:
-                self.model.reference_text = cached
-                if self.edit_tts_ref_text is not None:
-                    self.edit_tts_ref_text.setPlainText(cached)
-            self.canvas.workspace_modified.emit()
-
-    def _on_tts_output_dir_changed(self) -> None:
-        if self._updating_widgets or self.edit_tts_output_dir is None:
-            return
-        self.model.output_dir = self.edit_tts_output_dir.text().strip()
-        self.canvas.workspace_modified.emit()
-
-    def _on_tts_browse_dir_clicked(self) -> None:
-        start_dir = self.model.output_dir if (self.model.output_dir and os.path.isdir(self.model.output_dir)) else ""
-        chosen = QFileDialog.getExistingDirectory(None, "Select Folder to Save Synthesized WAV Files", start_dir)
-        if chosen:
-            self.model.output_dir = chosen
-            if self.edit_tts_output_dir is not None:
-                self.edit_tts_output_dir.setText(chosen)
-            self.canvas.workspace_modified.emit()
-
-    def _on_tts_replay_clicked(self) -> None:
-        from phonoryx.tts_service import tts_manager
-        engine = self.canvas.engine
-        if not tts_manager.replay(engine, self.model.id):
-            # If no cached audio buffer exists, synthesize it now
-            self._on_tts_speak_clicked()
-
-    def _on_tts_speak_clicked(self) -> None:
-        from phonoryx.tts_service import tts_manager
-        engine = self.canvas.engine
-        text = self.model.text.strip()
-        if not text:
-            if self.lbl_tts_status:
-                self.lbl_tts_status.setText("Prompt is empty")
-                self.lbl_tts_status.setStyleSheet("color: #F87171; font-size: 10px;")
-            return
-        if self.btn_tts_speak:
-            self.btn_tts_speak.setEnabled(False)
-        if self.btn_tts_stop:
-            self.btn_tts_stop.setEnabled(True)
-        if self.lbl_tts_status:
-            self.lbl_tts_status.setText("Starting...")
-            self.lbl_tts_status.setStyleSheet("color: #FFC114; font-size: 10px;")
-        tts_manager.speak(
-            engine=engine,
-            node_id=self.model.id,
-            text=text,
-            voice_profile_path=self.model.voice_profile_path or None,
-            reference_text=self.model.reference_text or None,
-            temperature=self.model.temperature,
-            top_p=self.model.top_p,
-            top_k=self.model.top_k,
-            max_new_tokens=self.model.max_new_tokens,
-            output_dir=self.model.output_dir or None,
-        )
-
-    def _on_tts_stop_clicked(self) -> None:
-        from phonoryx.tts_service import tts_manager
-        tts_manager.stop(self.canvas.engine, self.model.id)
-        if self.btn_tts_speak:
-            self.btn_tts_speak.setEnabled(True)
-        if self.btn_tts_stop:
-            self.btn_tts_stop.setEnabled(False)
-        if self.lbl_tts_status:
-            self.lbl_tts_status.setText("Stopped")
-            self.lbl_tts_status.setStyleSheet("color: #8A8A8A; font-size: 10px;")
-
-    def _on_tts_manager_started(self, node_id: int) -> None:
-        if node_id != self.model.id:
-            return
-        if self.btn_tts_speak:
-            self.btn_tts_speak.setEnabled(False)
-        if self.btn_tts_stop:
-            self.btn_tts_stop.setEnabled(True)
-        if self.lbl_tts_status:
-            self.lbl_tts_status.setText("Synthesizing...")
-            self.lbl_tts_status.setStyleSheet("color: #FFC114; font-size: 10px;")
-
-    def _on_tts_manager_progress(self, node_id: int, msg: str) -> None:
-        if node_id != self.model.id:
-            return
-        if self.lbl_tts_status:
-            self.lbl_tts_status.setText(msg)
-
-    def _on_tts_manager_finished(self, node_id: int, frames: int, duration_s: float) -> None:
-        if node_id != self.model.id:
-            return
-        if self.btn_tts_speak:
-            self.btn_tts_speak.setEnabled(True)
-        if self.btn_tts_stop:
-            self.btn_tts_stop.setEnabled(False)
-        if self.lbl_tts_status:
-            self.lbl_tts_status.setText(f"Playing ({duration_s:.1f}s)")
-            self.lbl_tts_status.setStyleSheet("color: #4ADE80; font-size: 10px;")
-
-    def _on_tts_manager_error(self, node_id: int, err: str) -> None:
-        if node_id != self.model.id:
-            return
-        if self.btn_tts_speak:
-            self.btn_tts_speak.setEnabled(True)
-        if self.btn_tts_stop:
-            self.btn_tts_stop.setEnabled(False)
-        if self.lbl_tts_status:
-            short_err = err if len(err) <= 24 else err[:22] + "..."
-            self.lbl_tts_status.setText(f"Err: {short_err}")
-            self.lbl_tts_status.setStyleSheet("color: #F87171; font-size: 10px;")
-
-    def _on_tts_manager_stopped(self, node_id: int) -> None:
-        if node_id != self.model.id:
-            return
-        if self.btn_tts_speak:
-            self.btn_tts_speak.setEnabled(True)
-        if self.btn_tts_stop:
-            self.btn_tts_stop.setEnabled(False)
-        if self.lbl_tts_status:
-            self.lbl_tts_status.setText("Stopped")
-            self.lbl_tts_status.setStyleSheet("color: #8A8A8A; font-size: 10px;")
 
     def _on_player_browse_clicked(self) -> None:
         start_dir = os.path.dirname(self.model.file_path) if self.model.file_path else ""
@@ -3288,7 +2957,7 @@ class NodeCanvas(QGraphicsView):
         """ComfyUI-style active input check: returns True if user is focused inside a text editor.
 
         Prevents global canvas hotkeys (Ctrl+A, Ctrl+C, Ctrl+V, Delete, Backspace) from
-        hijacking text editing inside inline node widgets (TTS prompt, Ref Text, etc.)
+        hijacking text editing inside inline node widgets (file paths, etc.)
         or dock panels.
         """
         # 1. Check QGraphicsScene focusItem (proxied widgets inside canvas nodes)

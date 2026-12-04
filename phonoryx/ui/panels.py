@@ -60,12 +60,6 @@ from phonoryx.ui.widget_helpers import (
     virtual_driver_missing_text,
 )
 
-try:
-    from phonoryx.tts_service import is_tts_enabled
-except ImportError:
-    def is_tts_enabled() -> bool:
-        return False
-
 
 class DraggablePaletteList(QListWidget):
     """QListWidget supporting ComfyUI-style drag-to-canvas node creation."""
@@ -184,34 +178,36 @@ class LeftPalettePanel(QWidget):
         self._processes: List[ProcessInfo] = []
 
     def _populate_palette(self) -> None:
-        self.palette_list.clear()
-        sections = [
-            ("SOURCE NODES", NodeCategory.SOURCE),
-            ("PROCESSING NODES", NodeCategory.PROCESSING),
-            ("OUTPUT NODES", NodeCategory.OUTPUT),
-        ]
-        for header, cat in sections:
-            h_item = QListWidgetItem(f"  {header}")
-            h_item.setFlags(Qt.ItemFlag.NoItemFlags)
-            h_item.setForeground(QColor("#6A6A6A"))
-            h_item.setBackground(QColor("#1A1A1A"))
-            font = h_item.font()
-            font.setFamily("Segoe UI")
-            font.setPointSize(8)
-            h_item.setFont(font)
-            self.palette_list.addItem(h_item)
-            for nt, spec in NODE_SPECS.items():
-                if nt == NodeType.TTS and not is_tts_enabled():
-                    continue
-                if spec.category == cat:
-                    it = QListWidgetItem(node_type_icon(nt, 16), f"  {spec.title}")
-                    it.setData(Qt.ItemDataRole.UserRole, int(nt))
-                    it.setData(
-                        DraggablePaletteList.NODE_PAYLOAD_ROLE,
-                        {"node_type": int(nt), "kwargs": {}},
-                    )
-                    it.setToolTip(spec.description)
-                    self.palette_list.addItem(it)
+        self.palette_list.setUpdatesEnabled(False)
+        try:
+            self.palette_list.clear()
+            sections = [
+                ("SOURCE NODES", NodeCategory.SOURCE),
+                ("PROCESSING NODES", NodeCategory.PROCESSING),
+                ("OUTPUT NODES", NodeCategory.OUTPUT),
+            ]
+            for header, cat in sections:
+                h_item = QListWidgetItem(f"  {header}")
+                h_item.setFlags(Qt.ItemFlag.NoItemFlags)
+                h_item.setForeground(QColor("#6A6A6A"))
+                h_item.setBackground(QColor("#1A1A1A"))
+                font = h_item.font()
+                font.setFamily("Segoe UI")
+                font.setPointSize(8)
+                h_item.setFont(font)
+                self.palette_list.addItem(h_item)
+                for nt, spec in NODE_SPECS.items():
+                    if spec.category == cat:
+                        it = QListWidgetItem(node_type_icon(nt, 16), f"  {spec.title}")
+                        it.setData(Qt.ItemDataRole.UserRole, int(nt))
+                        it.setData(
+                            DraggablePaletteList.NODE_PAYLOAD_ROLE,
+                            {"node_type": int(nt), "kwargs": {}},
+                        )
+                        it.setToolTip(spec.description)
+                        self.palette_list.addItem(it)
+        finally:
+            self.palette_list.setUpdatesEnabled(True)
 
     @staticmethod
     def _device_drag_payload(d: DeviceInfo) -> dict:
@@ -225,22 +221,26 @@ class LeftPalettePanel(QWidget):
         }
 
     def set_devices(self, devices: List[DeviceInfo]) -> None:
-        self.device_list.clear()
-        for d in devices:
-            flow_tag = "IN" if d.flow == DataFlow.CAPTURE else "OUT"
-            virt_tag = " [VIRTUAL]" if d.is_virtual else ""
-            def_tag = " *" if d.is_default else ""
-            it = QListWidgetItem(
-                device_icon(d.flow == DataFlow.CAPTURE, d.is_virtual, 16),
-                f"[{flow_tag}]{virt_tag}{def_tag} {d.name}",
-            )
-            it.setData(Qt.ItemDataRole.UserRole, d)
-            it.setData(
-                DraggablePaletteList.NODE_PAYLOAD_ROLE,
-                self._device_drag_payload(d),
-            )
-            it.setToolTip(f"ID: {d.id}\nRate: {d.sample_rate} Hz | {d.channels}ch")
-            self.device_list.addItem(it)
+        self.device_list.setUpdatesEnabled(False)
+        try:
+            self.device_list.clear()
+            for d in devices:
+                flow_tag = "IN" if d.flow == DataFlow.CAPTURE else "OUT"
+                virt_tag = " [VIRTUAL]" if d.is_virtual else ""
+                def_tag = " *" if d.is_default else ""
+                it = QListWidgetItem(
+                    device_icon(d.flow == DataFlow.CAPTURE, d.is_virtual, 16),
+                    f"[{flow_tag}]{virt_tag}{def_tag} {d.name}",
+                )
+                it.setData(Qt.ItemDataRole.UserRole, d)
+                it.setData(
+                    DraggablePaletteList.NODE_PAYLOAD_ROLE,
+                    self._device_drag_payload(d),
+                )
+                it.setToolTip(f"ID: {d.id}\nRate: {d.sample_rate} Hz | {d.channels}ch")
+                self.device_list.addItem(it)
+        finally:
+            self.device_list.setUpdatesEnabled(True)
 
     def set_processes(self, processes: List[ProcessInfo]) -> None:
         self._processes = processes
@@ -249,31 +249,35 @@ class LeftPalettePanel(QWidget):
     def _filter_processes(self) -> None:
         needle = self.proc_filter.text().strip().lower()
         audio_only = self.chk_audio_only.isChecked()
-        self.proc_list.clear()
-        for p in self._processes:
-            if audio_only and not p.has_audio_session:
-                continue
-            label = f"{p.exe_name} (PID {p.pid})"
-            if p.window_title:
-                label += f" — {p.window_title}"
-            if needle and needle not in label.lower():
-                continue
-            if p.has_audio_session:
-                pct = int(min(100, round(p.session_peak * 100)))
-                badge = f"[AUDIO {pct}%] " if pct > 0 else "[AUDIO] "
-            else:
-                badge = ""
-            it = QListWidgetItem(app_session_icon(p.has_audio_session, 16), badge + label)
-            it.setData(Qt.ItemDataRole.UserRole, p)
-            it.setData(
-                DraggablePaletteList.NODE_PAYLOAD_ROLE,
-                {
-                    "node_type": int(NodeType.APP_CAPTURE),
-                    "kwargs": {"pid": p.pid, "process_name": p.exe_name},
-                },
-            )
-            it.setToolTip(p.exe_path or label)
-            self.proc_list.addItem(it)
+        self.proc_list.setUpdatesEnabled(False)
+        try:
+            self.proc_list.clear()
+            for p in self._processes:
+                if audio_only and not p.has_audio_session:
+                    continue
+                label = f"{p.exe_name} (PID {p.pid})"
+                if p.window_title:
+                    label += f" — {p.window_title}"
+                if needle and needle not in label.lower():
+                    continue
+                if p.has_audio_session:
+                    pct = int(min(100, round(p.session_peak * 100)))
+                    badge = f"[AUDIO {pct}%] " if pct > 0 else "[AUDIO] "
+                else:
+                    badge = ""
+                it = QListWidgetItem(app_session_icon(p.has_audio_session, 16), badge + label)
+                it.setData(Qt.ItemDataRole.UserRole, p)
+                it.setData(
+                    DraggablePaletteList.NODE_PAYLOAD_ROLE,
+                    {
+                        "node_type": int(NodeType.APP_CAPTURE),
+                        "kwargs": {"pid": p.pid, "process_name": p.exe_name},
+                    },
+                )
+                it.setToolTip(p.exe_path or label)
+                self.proc_list.addItem(it)
+        finally:
+            self.proc_list.setUpdatesEnabled(True)
 
     def _emit_payload_item(self, item: QListWidgetItem) -> None:
         payload = item.data(DraggablePaletteList.NODE_PAYLOAD_ROLE)
@@ -418,123 +422,6 @@ class InspectorPanel(QWidget):
         form.addRow(*self._row_map_r)
         form_root.addWidget(self.eq_container)
 
-        # TTS property controls
-        self.tts_container = QFrame()
-        tts_lay = QVBoxLayout(self.tts_container)
-        tts_lay.setContentsMargins(0, 4, 0, 4)
-        tts_lay.setSpacing(6)
-
-        tts_hdr = QLabel("TTS Model: Audio8-TTS-Realistic-Air (601M)")
-        tts_hdr.setStyleSheet("color: #A071EE; font-weight: bold; font-size: 11px;")
-        tts_lay.addWidget(tts_hdr)
-
-        tts_form = QFormLayout()
-        tts_form.setContentsMargins(0, 0, 0, 0)
-        tts_form.setSpacing(6)
-
-        self.edit_tts_text = QPlainTextEdit()
-        self.edit_tts_text.setPlaceholderText("Enter text to synthesize...")
-        self.edit_tts_text.setFixedHeight(68)
-        self.edit_tts_text.textChanged.connect(self._on_tts_text_changed)
-        tts_form.addRow("Prompt:", self.edit_tts_text)
-
-        v_box = QHBoxLayout()
-        v_box.setContentsMargins(0, 0, 0, 0)
-        v_box.setSpacing(4)
-        self.edit_tts_voice = QLineEdit()
-        self.edit_tts_voice.setPlaceholderText("Ref audio (.wav, .mp3, etc.)...")
-        self.edit_tts_voice.textChanged.connect(self._on_tts_voice_text_changed)
-        btn_browse_voice = QPushButton("Browse")
-        btn_browse_voice.clicked.connect(self._browse_voice_profile)
-        v_box.addWidget(self.edit_tts_voice, 1)
-        v_box.addWidget(btn_browse_voice)
-        self._row_tts_voice_widget = QWidget()
-        self._row_tts_voice_widget.setLayout(v_box)
-        tts_form.addRow("Ref Audio:", self._row_tts_voice_widget)
-
-        self.edit_tts_ref_text = QPlainTextEdit()
-        self.edit_tts_ref_text.setPlaceholderText("Transcription of reference voice (auto-loaded from .pt profile or custom text)...")
-        self.edit_tts_ref_text.setFixedHeight(68)
-        self.edit_tts_ref_text.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.edit_tts_ref_text.textChanged.connect(self._on_tts_ref_text_changed)
-        tts_form.addRow("Ref Transcript:", self.edit_tts_ref_text)
-
-        dir_box = QHBoxLayout()
-        self.edit_tts_output_dir = QLineEdit()
-        self.edit_tts_output_dir.setPlaceholderText("Save folder (optional)...")
-        self.edit_tts_output_dir.textChanged.connect(self._on_tts_output_dir_changed)
-        btn_browse_dir = QPushButton("Browse")
-        btn_browse_dir.clicked.connect(self._browse_tts_output_dir)
-        dir_box.addWidget(self.edit_tts_output_dir, 1)
-        dir_box.addWidget(btn_browse_dir)
-        self._row_tts_dir_widget = QWidget()
-        self._row_tts_dir_widget.setLayout(dir_box)
-        tts_form.addRow("Save Folder:", self._row_tts_dir_widget)
-
-        temp_box = QHBoxLayout()
-        self.slider_tts_temp = QSlider(Qt.Orientation.Horizontal)
-        self.slider_tts_temp.setRange(1, 15)
-        self.lbl_tts_temp = QLabel("0.8")
-        self.slider_tts_temp.valueChanged.connect(self._on_tts_temp_changed)
-        temp_box.addWidget(self.slider_tts_temp)
-        temp_box.addWidget(self.lbl_tts_temp)
-        temp_w = QWidget()
-        temp_w.setLayout(temp_box)
-        tts_form.addRow("Temperature:", temp_w)
-
-        topp_box = QHBoxLayout()
-        self.slider_tts_topp = QSlider(Qt.Orientation.Horizontal)
-        self.slider_tts_topp.setRange(10, 100)
-        self.lbl_tts_topp = QLabel("0.95")
-        self.slider_tts_topp.valueChanged.connect(self._on_tts_topp_changed)
-        topp_box.addWidget(self.slider_tts_topp)
-        topp_box.addWidget(self.lbl_tts_topp)
-        topp_w = QWidget()
-        topp_w.setLayout(topp_box)
-        tts_form.addRow("Top P:", topp_w)
-
-        topk_box = QHBoxLayout()
-        self.slider_tts_topk = QSlider(Qt.Orientation.Horizontal)
-        self.slider_tts_topk.setRange(1, 100)
-        self.lbl_tts_topk = QLabel("50")
-        self.slider_tts_topk.valueChanged.connect(self._on_tts_topk_changed)
-        topk_box.addWidget(self.slider_tts_topk)
-        topk_box.addWidget(self.lbl_tts_topk)
-        topk_w = QWidget()
-        topk_w.setLayout(topk_box)
-        tts_form.addRow("Top K:", topk_w)
-
-        tokens_box = QHBoxLayout()
-        self.slider_tts_tokens = QSlider(Qt.Orientation.Horizontal)
-        self.slider_tts_tokens.setRange(64, 2048)
-        self.lbl_tts_tokens = QLabel("1024")
-        self.slider_tts_tokens.valueChanged.connect(self._on_tts_tokens_changed)
-        tokens_box.addWidget(self.slider_tts_tokens)
-        tokens_box.addWidget(self.lbl_tts_tokens)
-        tokens_w = QWidget()
-        tokens_w.setLayout(tokens_box)
-        tts_form.addRow("Max Tokens:", tokens_w)
-
-        tts_lay.addLayout(tts_form)
-
-        act_box = QHBoxLayout()
-        self.btn_tts_speak = QPushButton("Generate / Speak")
-        self.btn_tts_speak.clicked.connect(self._on_tts_speak_clicked)
-        self.btn_tts_replay = QPushButton("Replay")
-        self.btn_tts_replay.clicked.connect(self._on_tts_replay_clicked)
-        self.btn_tts_stop = QPushButton("Stop")
-        self.btn_tts_stop.setEnabled(False)
-        self.btn_tts_stop.clicked.connect(self._on_tts_stop_clicked)
-        act_box.addWidget(self.btn_tts_speak)
-        act_box.addWidget(self.btn_tts_replay)
-        act_box.addWidget(self.btn_tts_stop)
-        tts_lay.addLayout(act_box)
-
-        self.lbl_tts_status = QLabel("Ready")
-        self.lbl_tts_status.setStyleSheet("color: #8A8A8A; font-size: 11px;")
-        tts_lay.addWidget(self.lbl_tts_status)
-        form_root.addWidget(self.tts_container)
-
         # Audio Player inspector section
         self.player_container = QWidget()
         player_lay = QVBoxLayout(self.player_container)
@@ -652,7 +539,6 @@ class InspectorPanel(QWidget):
             NodeType.APP_CAPTURE,
             NodeType.SYSTEM_CAPTURE,
             NodeType.MIC_INPUT,
-            NodeType.TTS,
             NodeType.VIRTUAL_INPUT,
             NodeType.AUDIO_PLAYER,
             NodeType.VOLUME,
@@ -673,27 +559,6 @@ class InspectorPanel(QWidget):
         self.eq_container.setVisible(node.node_type == NodeType.EQUALIZER)
         for i, s in enumerate(self.eq_sliders):
             s.setValue(int(round(node.eq_gains_db[i] * 10)))
-
-        is_tts = node.node_type == NodeType.TTS
-        self.tts_container.setVisible(is_tts)
-        if is_tts:
-            self.edit_tts_text.setPlainText(node.text)
-            self.edit_tts_ref_text.setPlainText(node.reference_text)
-            self.edit_tts_output_dir.setText(node.output_dir)
-            self.edit_tts_voice.setText(node.voice_profile_path)
-            self.slider_tts_temp.setValue(int(round(node.temperature * 10)))
-            self.lbl_tts_temp.setText(f"{node.temperature:.1f}")
-            self.slider_tts_topp.setValue(int(round(node.top_p * 100)))
-            self.lbl_tts_topp.setText(f"{node.top_p:.2f}")
-            self.slider_tts_topk.setValue(int(node.top_k))
-            self.lbl_tts_topk.setText(str(node.top_k))
-            self.slider_tts_tokens.setValue(int(node.max_new_tokens))
-            self.lbl_tts_tokens.setText(str(node.max_new_tokens))
-            from phonoryx.tts_service import tts_manager
-            is_gen = tts_manager.is_generating(node.id)
-            self.btn_tts_speak.setEnabled(not is_gen)
-            self.btn_tts_stop.setEnabled(is_gen)
-            self.lbl_tts_status.setText("Synthesizing..." if is_gen else "Ready")
 
         is_player = node.node_type == NodeType.AUDIO_PLAYER
         self.player_container.setVisible(is_player)
@@ -801,77 +666,6 @@ class InspectorPanel(QWidget):
         db = self._node.set_eq_gain(band, tenths_db / 10.0)
         self.float_param_changed.emit(self._node.id, f"eq_band_{band}", db)
 
-    def _on_tts_voice_text_changed(self) -> None:
-        if self._loading or not self._node:
-            return
-        path = self.edit_tts_voice.text().strip()
-        self._node.voice_profile_path = path
-        if path:
-            from phonoryx.tts_service import extract_reference_text_from_profile
-            cached = extract_reference_text_from_profile(path)
-            if cached and not self._node.reference_text:
-                self._node.reference_text = cached
-                self.edit_tts_ref_text.setPlainText(cached)
-
-    def _browse_voice_profile(self) -> None:
-        if not self._node:
-            return
-        from phonoryx.tts_service import extract_reference_text_from_profile, resolve_voice_dir
-        start_dir = (
-            os.path.dirname(self._node.voice_profile_path)
-            if self._node.voice_profile_path and os.path.exists(self._node.voice_profile_path)
-            else str(resolve_voice_dir())
-        )
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Select Reference Audio",
-            start_dir,
-            "Audio Files (*.wav *.mp3 *.flac *.ogg *.pt);;WAV Audio (*.wav);;MP3 Audio (*.mp3);;All Files (*.*)",
-        )
-        if path:
-            self._node.voice_profile_path = path
-            self.edit_tts_voice.setText(path)
-            cached = extract_reference_text_from_profile(path)
-            if cached and not self._node.reference_text:
-                self._node.reference_text = cached
-                self.edit_tts_ref_text.setPlainText(cached)
-
-    def _on_tts_text_changed(self) -> None:
-        if self._loading or not self._node:
-            return
-        self._node.text = self.edit_tts_text.toPlainText()
-
-    def _on_tts_ref_text_changed(self) -> None:
-        if self._loading or not self._node:
-            return
-        self._node.reference_text = self.edit_tts_ref_text.toPlainText()
-
-    def _on_tts_temp_changed(self, val: int) -> None:
-        if self._loading or not self._node:
-            return
-        t = val / 10.0
-        self.lbl_tts_temp.setText(f"{t:.1f}")
-        self._node.temperature = t
-
-    def _on_tts_topp_changed(self, val: int) -> None:
-        if self._loading or not self._node:
-            return
-        p = val / 100.0
-        self.lbl_tts_topp.setText(f"{p:.2f}")
-        self._node.top_p = p
-
-    def _on_tts_topk_changed(self, val: int) -> None:
-        if self._loading or not self._node:
-            return
-        self.lbl_tts_topk.setText(str(val))
-        self._node.top_k = val
-
-    def _on_tts_tokens_changed(self, val: int) -> None:
-        if self._loading or not self._node:
-            return
-        self.lbl_tts_tokens.setText(str(val))
-        self._node.max_new_tokens = val
-
     def _get_engine(self) -> Any:
         p = self.parent()
         while p is not None:
@@ -879,66 +673,6 @@ class InspectorPanel(QWidget):
                 return p.engine
             p = p.parent()
         return None
-
-    def _on_tts_output_dir_changed(self) -> None:
-        if self._loading or not self._node:
-            return
-        self._node.output_dir = self.edit_tts_output_dir.text().strip()
-
-    def _browse_tts_output_dir(self) -> None:
-        if not self._node:
-            return
-        start_dir = self._node.output_dir if (self._node.output_dir and os.path.isdir(self._node.output_dir)) else ""
-        chosen = QFileDialog.getExistingDirectory(self, "Select Folder to Save Synthesized WAV Files", start_dir)
-        if chosen:
-            self._node.output_dir = chosen
-            self.edit_tts_output_dir.setText(chosen)
-
-    def _on_tts_replay_clicked(self) -> None:
-        if not self._node:
-            return
-        engine = self._get_engine()
-        from phonoryx.tts_service import tts_manager
-        if not tts_manager.replay(engine, self._node.id):
-            self._on_tts_speak_clicked()
-
-    def _on_tts_speak_clicked(self) -> None:
-        if not self._node:
-            return
-        text = self._node.text.strip()
-        if not text:
-            self.lbl_tts_status.setText("Prompt cannot be empty")
-            self.lbl_tts_status.setStyleSheet("color: #F87171; font-size: 11px;")
-            return
-        engine = self._get_engine()
-        from phonoryx.tts_service import tts_manager
-        self.btn_tts_speak.setEnabled(False)
-        self.btn_tts_stop.setEnabled(True)
-        self.lbl_tts_status.setText("Synthesizing...")
-        self.lbl_tts_status.setStyleSheet("color: #FFC114; font-size: 11px;")
-        tts_manager.speak(
-            engine=engine,
-            node_id=self._node.id,
-            text=text,
-            voice_profile_path=self._node.voice_profile_path or None,
-            reference_text=self._node.reference_text or None,
-            temperature=self._node.temperature,
-            top_p=self._node.top_p,
-            top_k=self._node.top_k,
-            max_new_tokens=self._node.max_new_tokens,
-            output_dir=self._node.output_dir or None,
-        )
-
-    def _on_tts_stop_clicked(self) -> None:
-        if not self._node:
-            return
-        engine = self._get_engine()
-        from phonoryx.tts_service import tts_manager
-        tts_manager.stop(engine, self._node.id)
-        self.btn_tts_speak.setEnabled(True)
-        self.btn_tts_stop.setEnabled(False)
-        self.lbl_tts_status.setText("Stopped")
-        self.lbl_tts_status.setStyleSheet("color: #8A8A8A; font-size: 11px;")
 
     def _browse_player_file(self) -> None:
         if not self._node:
@@ -1072,14 +806,18 @@ class BottomTelemetryPanel(QWidget):
             self.conn_table.setItem(row, 3, QTableWidgetItem(str(c.dst_port + 1)))
 
     def update_devices_table(self, devices: List[DeviceInfo]) -> None:
-        self.device_status_table.setRowCount(len(devices))
-        for row, d in enumerate(devices):
-            self.device_status_table.setItem(row, 0, QTableWidgetItem(d.name))
-            self.device_status_table.setItem(
-                row, 1, QTableWidgetItem("Capture" if d.flow == DataFlow.CAPTURE else "Render")
-            )
-            self.device_status_table.setItem(row, 2, QTableWidgetItem(f"{d.sample_rate} Hz / {d.channels}ch"))
-            self.device_status_table.setItem(row, 3, QTableWidgetItem("Virtual" if d.is_virtual else "Physical"))
+        self.device_status_table.setUpdatesEnabled(False)
+        try:
+            self.device_status_table.setRowCount(len(devices))
+            for row, d in enumerate(devices):
+                self.device_status_table.setItem(row, 0, QTableWidgetItem(d.name))
+                self.device_status_table.setItem(
+                    row, 1, QTableWidgetItem("Capture" if d.flow == DataFlow.CAPTURE else "Render")
+                )
+                self.device_status_table.setItem(row, 2, QTableWidgetItem(f"{d.sample_rate} Hz / {d.channels}ch"))
+                self.device_status_table.setItem(row, 3, QTableWidgetItem("Virtual" if d.is_virtual else "Physical"))
+        finally:
+            self.device_status_table.setUpdatesEnabled(True)
 
     def update_telemetry(self, stats: EngineStats, nodes: Dict[int, NodeModel], meters: Dict[int, NodeMeter]) -> None:
         state = "RUNNING" if stats.running else "STOPPED"

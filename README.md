@@ -66,26 +66,19 @@ Or run the package module directly:
 python -m phonoryx
 ```
 
-## Building the Executables
+## Building the Executable
 
-Phonoryx includes a unified dual-edition build orchestrator (`scripts/build.py`):
+A preconfigured [`Phonoryx.spec`](Phonoryx.spec) and build script (`scripts/build.py`) are included to bundle `assets/`, the precompiled `phonoryx_engine.dll`, and the application icon (`assets/icons/app_icon.ico`):
 
 ```powershell
-# Build your personal Full executable (includes TTS node & local AI GPU bridging):
-python scripts/build.py --full
+# Build the standalone executable and portable zip archive:
+python scripts/build.py
 
-# Build the ultra-compact public Lite release (~45 MB zip without TTS):
-python scripts/build.py --lite
-
-# Build both editions back-to-back:
-python scripts/build.py --all
-
-# Build Lite edition and upload directly to GitHub Release v2:
-python scripts/build.py --publish-lite
+# Or run PyInstaller directly:
+pyinstaller Phonoryx.spec --noconfirm
 ```
 
-- **Full Edition**: Outputs to `dist\Phonoryx\Phonoryx.exe` with all nodes active (including TTS, Audio Player, ComfyUI copy-paste, and local CUDA bridging).
-- **Lite Edition**: Outputs a self-contained ~45 MB zip bundle (`dist\Phonoryx-v2-windows-x64-lite.zip`) ideal for lightweight distribution and sharing.
+The standalone bundle is written to `dist\Phonoryx\Phonoryx.exe` (and packaged to `dist\Phonoryx-v2-windows-x64.zip`). End users can run it directly with zero CMake or Python setup.
 
 ## Cache Location
 

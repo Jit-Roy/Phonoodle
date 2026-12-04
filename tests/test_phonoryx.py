@@ -159,12 +159,12 @@ def test_project_save_load_preserves_unavailable_device_without_fallback(tmp_pat
 
 
 def test_all_required_node_specs_present():
-    # 6 source (App, Mic, Line, Tone, TTS, Player) + 9 processing + 3 output = 18 required node types
-    assert len(NODE_SPECS) == 18
+    # 5 source (App, System, Mic, Virtual Input, Audio Player) + 9 processing + 3 output = 17 node types
+    assert len(NODE_SPECS) == 17
     for nt in NodeType:
         assert nt in NODE_SPECS
 
-    # Legacy IDs (4 Line In, 202 Headphone, 204 Virtual Mic) and removed meter (106) migrate cleanly
+    # Legacy IDs (4 Line In, 202 Headphone, 204 Virtual Mic) and removed meter (106) / TTS migrate cleanly
     migrated = ProjectModel()
     migrated.load_project_dict(
         {
@@ -173,10 +173,12 @@ def test_all_required_node_specs_present():
                 {"id": 2, "type": 204, "device_id": "d2"},
                 {"id": 3, "type": 4, "device_id": "m1"},
                 {"id": 4, "type": 106},
+                {"id": 5, "type": 4, "type_name": "TTS", "text": "removed"},
             ],
             "connections": [
                 {"src_node": 3, "src_port": 0, "dst_node": 4, "dst_port": 0},
                 {"src_node": 4, "src_port": 0, "dst_node": 1, "dst_port": 0},
+                {"src_node": 5, "src_port": 0, "dst_node": 1, "dst_port": 0},
             ],
         }
     )
@@ -184,6 +186,7 @@ def test_all_required_node_specs_present():
     assert migrated.nodes[2].node_type == NodeType.VIRTUAL_OUTPUT
     assert migrated.nodes[3].node_type == NodeType.MIC_INPUT
     assert 4 not in migrated.nodes
+    assert 5 not in migrated.nodes
     assert len(migrated.connections) == 1
     assert (migrated.connections[0].src_node, migrated.connections[0].dst_node) == (3, 1)
 
@@ -2123,117 +2126,6 @@ def test_parameter_validation_and_sanitization():
         engine.close()
 
 
-def test_tts_node_model_serialization_and_validation():
-    from phonoryx.models.graph_model import NodeCategory
-    assert NodeType.TTS in NODE_SPECS
-    spec = NODE_SPECS[NodeType.TTS]
-    assert spec.category == NodeCategory.SOURCE
-    assert spec.input_ports == ()
-    assert spec.output_ports == ("Out",)
-
-    node = NodeModel(
-        id=5,
-        node_type=NodeType.TTS,
-        text="Hello Edge Audio",
-        voice_profile_path=r"D:\Personal Projects\Edge Audio\voice_cache\lifestyle_influencer.pt",
-        temperature=0.75,
-        top_p=0.9,
-        top_k=40,
-        max_new_tokens=512,
-        output_dir=r"C:\audio_out",
-    )
-    # Validation checks
-    assert node.temperature == 0.75
-    assert node.top_p == 0.9
-    assert node.top_k == 40
-    assert node.max_new_tokens == 512
-    assert node.output_dir == r"C:\audio_out"
-
-    # Clamping checks
-    clamped = NodeModel(
-        id=6,
-        node_type=NodeType.TTS,
-        temperature=99.0,
-        top_p=-5.0,
-        top_k=9999,
-        max_new_tokens=99999,
-    )
-    assert clamped.temperature == 1.5
-    assert clamped.top_p == 0.1
-    assert clamped.top_k == 100
-    assert clamped.max_new_tokens == 4096
-
-    # Project serialization roundtrip
-    proj_dict = node.to_project_dict()
-    assert proj_dict["text"] == "Hello Edge Audio"
-    assert proj_dict["temperature"] == 0.75
-    assert proj_dict["output_dir"] == r"C:\audio_out"
-
-    restored = NodeModel.from_project_dict(proj_dict)
-    assert restored.node_type == NodeType.TTS
-    assert restored.text == "Hello Edge Audio"
-    assert restored.temperature == 0.75
-    assert restored.output_dir == r"C:\audio_out"
-
-
-def test_tts_voice_profile_discovery():
-    from phonoryx.tts_service import (
-        extract_reference_text_from_profile,
-        list_voice_profiles,
-        resolve_model_dir,
-        resolve_voice_dir,
-    )
-    model_dir = resolve_model_dir()
-    assert str(model_dir).endswith(r"Edge Audio\model")
-
-    voice_dir = resolve_voice_dir()
-    assert str(voice_dir).endswith(r"Edge Audio\voice_cache")
-
-    profiles = list_voice_profiles()
-    if os.path.exists(voice_dir):
-        assert isinstance(profiles, list)
-        lifestyle = next((p for p in profiles if "lifestyle" in p["name"].lower()), None)
-        if lifestyle:
-            assert lifestyle["path"].endswith(".pt")
-            ref_txt = extract_reference_text_from_profile(lifestyle["path"])
-            assert "bothering me" in ref_txt
-
-
-def test_tts_replay_and_output_dir_save(tmp_path: Path):
-    import numpy as np
-    from phonoryx.tts_service import sanitize_filename, tts_manager
-
-    # Test filename sanitizer
-    raw_prompt = "Hello! Is this working: a test / file?"
-    safe = sanitize_filename(raw_prompt)
-    assert "/" not in safe
-    assert ":" not in safe
-    assert "?" not in safe
-
-    # Test TTSServiceManager caching and replay
-    engine = PhonoryxEngine(sample_rate=48000, block_frames=480)
-    try:
-        ok, _ = engine.apply_graph({
-            "nodes": [
-                {"id": 25, "type": int(NodeType.TTS), "device_id": "tts://25"},
-                {"id": 26, "type": int(NodeType.SPEAKER_OUTPUT), "device_id": "test://out"},
-            ],
-            "connections": [
-                {"src_node": 25, "src_port": 0, "dst_node": 26, "dst_port": 0},
-            ],
-        })
-        assert ok
-
-        dummy_audio = np.zeros((4800, 2), dtype=np.float32)
-        tts_manager.cache_audio(25, dummy_audio, 48000)
-        assert tts_manager.has_cached_audio(25)
-
-        replayed = tts_manager.replay(engine, 25)
-        assert replayed is True
-    finally:
-        engine.close()
-
-
 def test_audio_player_model_and_engine_mapping():
     from phonoryx.models.graph_model import NodeCategory
     assert NodeType.AUDIO_PLAYER in NODE_SPECS
@@ -2249,11 +2141,11 @@ def test_audio_player_model_and_engine_mapping():
         file_path=r"C:\audio\sample.wav",
         loop=True,
     )
-    # Verify engine mapping routes to type 4 (TTS ring buffer engine source)
+    # Verify engine mapping routes to native AUDIO_PLAYER ring-buffered source
     eng_dict = node.to_engine_dict()
     assert eng_dict["id"] == 7
-    assert eng_dict["type"] == int(NodeType.TTS)
-    assert eng_dict["device_id"] == "tts://player/7"
+    assert eng_dict["type"] == int(NodeType.AUDIO_PLAYER)
+    assert eng_dict["device_id"] == "player://7"
 
     # Verify project serialization roundtrip
     proj = node.to_project_dict()
@@ -2291,7 +2183,7 @@ def test_audio_player_file_loading_and_streaming(tmp_path: Path):
     try:
         ok, _ = engine.apply_graph({
             "nodes": [
-                {"id": 15, "type": int(NodeType.TTS), "device_id": "tts://player/15"},
+                {"id": 15, "type": int(NodeType.AUDIO_PLAYER), "device_id": "player://15"},
                 {"id": 16, "type": int(NodeType.SPEAKER_OUTPUT), "device_id": "test://out"},
             ],
             "connections": [
@@ -2376,32 +2268,7 @@ def test_comfyui_ctrl_c_copy_and_ctrl_v_paste(qapp, tmp_path: Path):
     qapp.processEvents()
 
 
-def test_tts_ref_text_scrollable_multiline(qapp):
-    from PySide6.QtWidgets import QPlainTextEdit
-    from phonoryx.models.graph_model import ProjectModel, NodeType
-    from phonoryx.ui.canvas import NodeCanvas
-
-    project = ProjectModel()
-    canvas = NodeCanvas(project)
-    tts_node = canvas.add_node_action(
-        NodeType.TTS,
-        scene_pos=QPointF(50, 50),
-        text="Sample prompt",
-        reference_text="A very long paragraph for reference speech transcript that needs vertical scrolling.",
-    )
-    item = canvas.node_items[tts_node.id]
-    assert item.edit_tts_ref_text is not None
-    assert isinstance(item.edit_tts_ref_text, QPlainTextEdit)
-    assert item.edit_tts_ref_text.height() >= 50
-    assert item.edit_tts_ref_text.toPlainText().startswith("A very long paragraph")
-    assert item.edit_tts_ref_text.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
-
-    canvas._anim_timer.stop()
-    canvas.deleteLater()
-    qapp.processEvents()
-
-
-def test_tts_text_focus_ctrl_a_selects_text_not_nodes(qapp):
+def test_text_focus_ctrl_a_selects_text_not_nodes(qapp):
     from PySide6.QtGui import QKeyEvent
     from phonoryx.models.graph_model import ProjectModel, NodeType
     from phonoryx.ui.canvas import NodeCanvas
@@ -2411,20 +2278,20 @@ def test_tts_text_focus_ctrl_a_selects_text_not_nodes(qapp):
     canvas.show()
     qapp.processEvents()
 
-    tts_node = canvas.add_node_action(
-        NodeType.TTS,
+    rec_node = canvas.add_node_action(
+        NodeType.FILE_RECORDING,
         scene_pos=QPointF(50, 50),
-        text="The quick brown fox jumps over the lazy dog",
+        file_path="my_studio_recording.wav",
     )
-    tts_item = canvas.node_items[tts_node.id]
-    assert tts_item.edit_tts_text is not None
+    rec_item = canvas.node_items[rec_node.id]
+    assert rec_item.edit_file is not None
 
-    # Focus the TTS prompt text editor
-    tts_item.edit_tts_text.setFocus()
+    # Focus the inline file path text editor
+    rec_item.edit_file.setFocus()
     qapp.processEvents()
     assert canvas._is_text_editing_active() is True
 
-    # Press Ctrl+A while focused inside TTS text editor
+    # Press Ctrl+A while focused inside the inline text editor
     ctrl_a_event = QKeyEvent(
         QKeyEvent.Type.KeyPress,
         Qt.Key.Key_A,
@@ -2434,14 +2301,13 @@ def test_tts_text_focus_ctrl_a_selects_text_not_nodes(qapp):
     canvas.keyPressEvent(ctrl_a_event)
     qapp.processEvents()
 
-    # Verify: The text inside QPlainTextEdit is selected
-    selected_text = tts_item.edit_tts_text.textCursor().selectedText()
-    assert selected_text == "The quick brown fox jumps over the lazy dog"
+    # Verify: The text inside QLineEdit is selected
+    assert rec_item.edit_file.selectedText() == "my_studio_recording.wav"
     # Verify: Canvas nodes are NOT selected
-    assert not tts_item.isSelected()
+    assert not rec_item.isSelected()
 
     # Clear focus from text editor and focus the canvas view
-    tts_item.edit_tts_text.clearFocus()
+    rec_item.edit_file.clearFocus()
     canvas.scene_obj.clearFocus()
     canvas.setFocus()
     qapp.processEvents()
@@ -2452,53 +2318,11 @@ def test_tts_text_focus_ctrl_a_selects_text_not_nodes(qapp):
     qapp.processEvents()
 
     # Verify: Now the canvas node IS selected
-    assert tts_item.isSelected()
+    assert rec_item.isSelected()
 
     canvas._anim_timer.stop()
     canvas.deleteLater()
     qapp.processEvents()
-
-
-def test_tts_ref_audio_line_edit_and_on_the_fly_wav_conversion(qapp, tmp_path: Path):
-    import numpy as np
-    import soundfile as sf
-    from PySide6.QtWidgets import QLineEdit
-    from phonoryx.models.graph_model import ProjectModel, NodeType
-    from phonoryx.ui.canvas import NodeCanvas
-    from phonoryx.tts_service import prepare_reference_audio
-
-    # 1. Test UI: Ref Audio is a QLineEdit (no combobox) like Save Dir
-    project = ProjectModel()
-    canvas = NodeCanvas(project)
-    tts_node = canvas.add_node_action(NodeType.TTS, scene_pos=QPointF(50, 50))
-    item = canvas.node_items[tts_node.id]
-
-    assert hasattr(item, "edit_tts_voice")
-    assert isinstance(item.edit_tts_voice, QLineEdit)
-    assert not hasattr(item, "cmb_tts_voice") or item.cmb_tts_voice is None
-    assert item.btn_tts_browse_voice is not None
-
-    # Test editing ref audio path line edit
-    sample_path = str(tmp_path / "ref_speech.wav")
-    item.edit_tts_voice.setText(sample_path)
-    assert item.model.voice_profile_path == sample_path
-
-    canvas._anim_timer.stop()
-    canvas.deleteLater()
-    qapp.processEvents()
-
-    # 2. Test on-the-fly conversion: creates 48 kHz stereo file, converted into 44.1 kHz mono WAV
-    src_file = str(tmp_path / "stereo_source.wav")
-    t = np.linspace(0.0, 0.5, 24000, endpoint=False)
-    stereo_data = np.column_stack([np.sin(2 * np.pi * 440 * t), np.cos(2 * np.pi * 440 * t)]).astype(np.float32)
-    sf.write(src_file, stereo_data, 48000)
-
-    converted_wav = prepare_reference_audio(src_file)
-    assert os.path.isfile(converted_wav)
-    info = sf.info(converted_wav)
-    assert info.samplerate == 44100
-    assert info.channels == 1
-    assert info.format == "WAV"
 
 
 

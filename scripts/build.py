@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Unified multi-target build orchestration script for Phonoryx.
+"""Unified build orchestration script for Phonoryx.
 
 Usage:
-    python scripts/build.py --lite            # Build Lite standalone edition (~45 MB zip, no TTS)
-    python scripts/build.py --full            # Build Full desktop edition (includes TTS & host AI bridging)
-    python scripts/build.py --all             # Build both Lite and Full editions back-to-back
-    python scripts/build.py --publish-lite    # Build Lite edition and upload to GitHub Release v2
+    python scripts/build.py            # Build standalone Phonoryx executable & portable zip
+    python scripts/build.py --publish  # Build and upload to GitHub Release v2
 """
 
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
@@ -55,7 +52,6 @@ def create_zip(source_dir: Path, zip_dest: Path) -> int:
     if tar_exe:
         run_cmd([tar_exe, "-a", "-c", "-f", str(zip_dest), "-C", str(source_dir.parent), source_dir.name])
     else:
-        # Fallback to python shutil
         archive_base = str(zip_dest.with_suffix(""))
         shutil.make_archive(archive_base, "zip", root_dir=str(source_dir.parent), base_dir=source_dir.name)
 
@@ -64,52 +60,13 @@ def create_zip(source_dir: Path, zip_dest: Path) -> int:
     return zip_dest.stat().st_size
 
 
-def build_lite() -> Path:
+def build_app() -> Path:
     print("\n" + "=" * 60)
-    print(" BUILDING PHONORYX LITE EDITION")
+    print(" BUILDING PHONORYX STANDALONE DISTRIBUTION")
     print("=" * 60)
-    spec_path = ROOT / "Phonoryx-Lite.spec"
-    dist_target = ROOT / "dist" / "Phonoryx-Lite"
-    dist_temp = ROOT / "dist" / "tmp_lite"
-    work_temp = ROOT / "build" / "Lite"
-
-    shutil.rmtree(dist_target, ignore_errors=True)
-    shutil.rmtree(dist_temp, ignore_errors=True)
-    shutil.rmtree(work_temp, ignore_errors=True)
-
-    run_cmd([
-        sys.executable, "-m", "PyInstaller",
-        str(spec_path),
-        "--noconfirm",
-        "--distpath", str(dist_temp),
-        "--workpath", str(work_temp),
-    ])
-
-    app_dir = dist_temp / "Phonoryx"
-    clean_duplicate_dlls(app_dir)
-
-    # Move into permanent dist/Phonoryx-Lite folder
-    shutil.move(str(app_dir), str(dist_target))
-    shutil.rmtree(dist_temp, ignore_errors=True)
-
-    # Archive to dist/Phonoryx-v2-windows-x64-lite.zip and dist/Phonoryx-v2-windows-x64.zip
-    zip_out = ROOT / "dist" / "Phonoryx-v2-windows-x64-lite.zip"
-    zip_release = ROOT / "dist" / "Phonoryx-v2-windows-x64.zip"
-    create_zip(dist_target, zip_out)
-    shutil.copy2(zip_out, zip_release)
-
-    print(f"[COMPLETE] Phonoryx Lite executable ready at: {dist_target / 'Phonoryx.exe'}")
-    print(f"[COMPLETE] Phonoryx Lite archive ready at:    {zip_out}")
-    return zip_out
-
-
-def build_full() -> Path:
-    print("\n" + "=" * 60)
-    print(" BUILDING PHONORYX FULL EDITION (LOCAL WORKSPACE)")
-    print("=" * 60)
-    spec_path = ROOT / "Phonoryx-Full.spec"
+    spec_path = ROOT / "Phonoryx.spec"
     target_dist = ROOT / "dist"
-    work_temp = ROOT / "build" / "Full"
+    work_temp = ROOT / "build" / "Phonoryx"
 
     shutil.rmtree(work_temp, ignore_errors=True)
 
@@ -124,40 +81,30 @@ def build_full() -> Path:
     app_dir = target_dist / "Phonoryx"
     clean_duplicate_dlls(app_dir)
 
-    zip_out = target_dist / "Phonoryx-v2-windows-x64-full.zip"
+    zip_out = target_dist / "Phonoryx-v2-windows-x64.zip"
     create_zip(app_dir, zip_out)
 
-    print(f"[COMPLETE] Phonoryx Full executable ready at: {app_dir / 'Phonoryx.exe'}")
-    print(f"[COMPLETE] Phonoryx Full archive ready at:    {zip_out}")
-    return app_dir / "Phonoryx.exe"
+    print(f"[COMPLETE] Phonoryx executable ready at: {app_dir / 'Phonoryx.exe'}")
+    print(f"[COMPLETE] Phonoryx archive ready at:    {zip_out}")
+    return zip_out
 
 
-def publish_lite() -> None:
-    zip_path = build_lite()
-    print("\n[PUBLISH] Publishing Lite distribution to GitHub Release v2...")
+def publish_release() -> None:
+    build_app()
+    print("\n[PUBLISH] Publishing distribution to GitHub Release v2...")
     pub_script = ROOT / "scripts" / "publish_release.py"
     run_cmd([sys.executable, str(pub_script)])
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Phonoryx Dual-Edition Build Orchestrator")
-    parser.add_argument("--lite", action="store_true", help="Build Lite edition (~45 MB zip, no TTS)")
-    parser.add_argument("--full", action="store_true", help="Build Full edition (with TTS & host AI bridging)")
-    parser.add_argument("--all", action="store_true", help="Build both Lite and Full editions")
-    parser.add_argument("--publish-lite", action="store_true", help="Build Lite edition and upload to GitHub Release v2")
-
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Phonoryx Build Orchestrator")
+    parser.add_argument("--publish", action="store_true", help="Build and upload to GitHub Release v2")
     args = parser.parse_args()
 
-    if args.publish_lite:
-        publish_lite()
-    elif args.all:
-        build_lite()
-        build_full()
-    elif args.lite:
-        build_lite()
-    elif args.full or len(sys.argv) == 1:
-        # Default to full when no args specified
-        build_full()
+    if args.publish:
+        publish_release()
+    else:
+        build_app()
 
 
 if __name__ == "__main__":
