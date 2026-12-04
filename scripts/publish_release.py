@@ -68,7 +68,8 @@ def main():
         "- **ComfyUI-Style Canvas Copy & Paste**: Full `Ctrl+C` and `Ctrl+V` workflow on canvas with mouse-relative placement and wire reconstruction.\n"
         "- **Intelligent Text-Editing Focus**: Isolated text shortcut handling preventing accidental node selection or deletion while typing.\n"
         "- **Optimized Real-time Engine**: High-capacity source ring buffers (524,288 frames) inside the native C++ WASAPI core for smooth, stutter-free streaming.\n"
-        "- **Lightweight Distribution**: Pure standalone bundle (~45 MB) with zero external dependencies."
+        "- **Fast Startup & Lean Core**: Direct WASAPI format lookup, deferred UI/process initialization, lazy tab engines, and removed unused Qt/AI/TTS overhead.\n"
+        "- **Lightweight Distribution**: Pure standalone bundle (~35.7 MB) with zero external dependencies."
     )
 
     if not release:
