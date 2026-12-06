@@ -1,4 +1,4 @@
-"""Left, Right, and Bottom dock panels for Phonoryx Studio."""
+"""Left, Right, and Bottom dock panels for Phonoodle Studio."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from phonoryx.engine_bridge import (
+from phonoodle.engine_bridge import (
     DataFlow,
     DeviceInfo,
     EngineStats,
@@ -44,15 +44,15 @@ from phonoryx.engine_bridge import (
     NodeType,
     ProcessInfo,
 )
-from phonoryx.models.graph_model import (
+from phonoodle.models.graph_model import (
     NODE_SPECS,
     ConnectionModel,
     NodeCategory,
     NodeModel,
 )
-from phonoryx.ui.canvas import NODE_DRAG_MIME_TYPE
-from phonoryx.ui.icons import app_session_icon, device_icon, node_type_icon, ui_icon
-from phonoryx.ui.widget_helpers import (
+from phonoodle.ui.canvas import NODE_DRAG_MIME_TYPE
+from phonoodle.ui.icons import app_session_icon, device_icon, node_type_icon, ui_icon
+from phonoodle.ui.widget_helpers import (
     build_device_combo_entries,
     build_process_combo_entries,
     matching_process_combo_index,
@@ -565,7 +565,7 @@ class InspectorPanel(QWidget):
         if is_player:
             self.edit_player_file.setText(node.file_path)
             self.chk_player_loop.setChecked(node.loop)
-            from phonoryx.player_service import get_player_manager
+            from phonoodle.player_service import get_player_manager
             is_playing = get_player_manager().is_playing(node.id)
             self.lbl_player_status.setText("Playing" if is_playing else "Ready")
 
@@ -692,7 +692,7 @@ class InspectorPanel(QWidget):
         if self._loading or not self._node:
             return
         self._node.loop = checked
-        from phonoryx.player_service import get_player_manager
+        from phonoodle.player_service import get_player_manager
         get_player_manager().set_loop(self._node.id, checked)
 
     def _on_player_play_clicked(self) -> None:
@@ -705,7 +705,7 @@ class InspectorPanel(QWidget):
                 self.lbl_player_status.setStyleSheet("color: #F87171; font-size: 11px;")
                 return
         engine = self._get_engine()
-        from phonoryx.player_service import get_player_manager
+        from phonoodle.player_service import get_player_manager
         pm = get_player_manager()
         pm.play(
             engine=engine,
@@ -720,7 +720,7 @@ class InspectorPanel(QWidget):
         if not self._node:
             return
         engine = self._get_engine()
-        from phonoryx.player_service import get_player_manager
+        from phonoodle.player_service import get_player_manager
         get_player_manager().stop(engine, self._node.id)
         self.lbl_player_status.setText("Stopped")
         self.lbl_player_status.setStyleSheet("color: #8A8A8A; font-size: 11px;")

@@ -1,4 +1,4 @@
-"""Main Studio Window for Phonoryx — ComfyUI-faithful layout, workflow tabs & terminal."""
+"""Main Studio Window for Phonoodle — ComfyUI-faithful layout, workflow tabs & terminal."""
 
 from __future__ import annotations
 
@@ -30,15 +30,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from phonoryx import get_base_dir
-from phonoryx.engine_bridge import DeviceInfo, PhonoryxEngine, ProcessInfo
-from phonoryx.models.graph_model import NodeType, ProjectModel
-from phonoryx.ui.canvas import NodeCanvas
-from phonoryx.ui.icons import ui_icon, workflow_tab_icon
-from phonoryx.ui.panels import BottomTelemetryPanel, LeftPalettePanel
-from phonoryx.ui.widget_helpers import resolve_project_process_bindings
-from phonoryx.ui.workflow_tabs import WorkflowTabBar
-from phonoryx.ui.theme import (
+from phonoodle import get_base_dir
+from phonoodle.engine_bridge import DeviceInfo, PhonoodleEngine, ProcessInfo
+from phonoodle.models.graph_model import NodeType, ProjectModel
+from phonoodle.ui.canvas import NodeCanvas
+from phonoodle.ui.icons import ui_icon, workflow_tab_icon
+from phonoodle.ui.panels import BottomTelemetryPanel, LeftPalettePanel
+from phonoodle.ui.widget_helpers import resolve_project_process_bindings
+from phonoodle.ui.workflow_tabs import WorkflowTabBar
+from phonoodle.ui.theme import (
     COMFY_STROKE,
     COMFY_TEXT_MUTED,
     COMFY_TEXT_SECONDARY,
@@ -59,13 +59,13 @@ if sys.platform == "win32":
 
 
 def get_default_cache_dir() -> Path:
-    """Return Windows Local AppData directory (%LOCALAPPDATA%\\Phonoryx)."""
+    """Return Windows Local AppData directory (%LOCALAPPDATA%\\Phonoodle)."""
     base = (
         os.environ.get("LOCALAPPDATA")
         or os.environ.get("APPDATA")
         or str(Path.home())
     )
-    target_dir = Path(base) / "Phonoryx"
+    target_dir = Path(base) / "Phonoodle"
     target_dir.mkdir(parents=True, exist_ok=True)
     return target_dir
 
@@ -126,19 +126,19 @@ class _TabRenameLineEdit(QLineEdit):
             self.commit_fn()
 
 
-class PhonoryxMainWindow(QMainWindow):
+class PhonoodleMainWindow(QMainWindow):
     """Studio main window with ComfyUI workflow tabs, inline node canvas, and closable terminal."""
 
     def __init__(
         self,
-        engine: Optional[PhonoryxEngine] = None,
+        engine: Optional[PhonoodleEngine] = None,
         auto_start: bool = True,
         cache_path: Optional[Path] = None,
         restore_cache: bool = True,
         engine_factory: Optional[Callable[[], Any]] = None,
     ) -> None:
         super().__init__()
-        self.setWindowTitle("Untitled Workflow — Phonoryx Studio")
+        self.setWindowTitle("Untitled Workflow — Phonoodle Studio")
         app = QApplication.instance()
         app_icon = app.windowIcon() if isinstance(app, QApplication) else QIcon()
         if not app_icon.isNull():
@@ -723,7 +723,7 @@ class PhonoryxMainWindow(QMainWindow):
     def _create_tab_engine(self) -> Any:
         if self._engine_factory is not None:
             return self._engine_factory()
-        return PhonoryxEngine(sample_rate=48000, block_frames=480)
+        return PhonoodleEngine(sample_rate=48000, block_frames=480)
 
     @staticmethod
     def _is_engine_running(engine: Any) -> bool:
@@ -770,7 +770,7 @@ class PhonoryxMainWindow(QMainWindow):
 
     def _sync_window_title(self) -> None:
         tab = self._active_tab()
-        self.setWindowTitle(f"{tab.display_title()} — Phonoryx Studio")
+        self.setWindowTitle(f"{tab.display_title()} — Phonoodle Studio")
 
     def _on_canvas_workspace_modified(self) -> None:
         if not self._switching_tabs and not self._restoring_cache:
@@ -1518,9 +1518,9 @@ class PhonoryxMainWindow(QMainWindow):
         default_name = f"{self._active_tab().base_title()}.json"
         path, selected_filter = QFileDialog.getSaveFileName(
             self,
-            "Save Phonoryx Workflow",
+            "Save Phonoodle Workflow",
             default_name,
-            "Phonoryx Workflow (*.json);;Phonoryx Legacy (*.aflow)",
+            "Phonoodle Workflow (*.json);;Phonoodle Legacy (*.aflow)",
         )
         if not path:
             return
@@ -1531,9 +1531,9 @@ class PhonoryxMainWindow(QMainWindow):
     def open_project_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Open Phonoryx Workflow",
+            "Open Phonoodle Workflow",
             "",
-            "Phonoryx Workflows (*.json *.aflow);;JSON Files (*.json);;Phonoryx Legacy (*.aflow)",
+            "Phonoodle Workflows (*.json *.aflow);;JSON Files (*.json);;Phonoodle Legacy (*.aflow)",
         )
         if path:
             self.load_project_path(Path(path))
@@ -1615,7 +1615,7 @@ class PhonoryxMainWindow(QMainWindow):
 
                     gpos = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else None
                     if not is_canvas_or_popup and gpos is not None:
-                        from phonoryx.ui.canvas import _is_global_pos_on_combo, _is_global_pos_on_popup
+                        from phonoodle.ui.canvas import _is_global_pos_on_combo, _is_global_pos_on_popup
                         if _is_global_pos_on_combo(self.canvas, open_cmb, gpos) or _is_global_pos_on_popup(self.canvas, open_cmb, gpos):
                             is_canvas_or_popup = True
 
@@ -1644,7 +1644,7 @@ class PhonoryxMainWindow(QMainWindow):
         try:
             # Set explicit AppUserModelID so Windows Taskbar binds and groups the window icon cleanly
             try:
-                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhonoryxStudio.Phonoryx.1.0")
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhonoodleStudio.Phonoodle.1.0")
             except Exception:
                 pass
 
@@ -1670,11 +1670,26 @@ class PhonoryxMainWindow(QMainWindow):
             ]
             _user32.SendMessageW.restype = wintypes.LPARAM
 
-            # Query exact system icon dimensions for the display's current DPI scale
-            cx_big = int(_user32.GetSystemMetrics(11) or 32)  # SM_CXICON (32, 40, 48)
-            cy_big = int(_user32.GetSystemMetrics(12) or 32)  # SM_CYICON
-            cx_sm = int(_user32.GetSystemMetrics(49) or 16)   # SM_CXSMICON (16, 20, 24)
-            cy_sm = int(_user32.GetSystemMetrics(50) or 16)   # SM_CYSMICON
+            # Query exact system icon dimensions for this window's current DPI scale
+            dpi = 96
+            get_dpi = getattr(_user32, "GetDpiForWindow", None)
+            if get_dpi:
+                get_dpi.argtypes = [wintypes.HWND]
+                get_dpi.restype = wintypes.UINT
+                dpi = int(get_dpi(hwnd) or 96)
+            get_sm_dpi = getattr(_user32, "GetSystemMetricsForDpi", None)
+            if get_sm_dpi and dpi:
+                get_sm_dpi.argtypes = [ctypes.c_int, wintypes.UINT]
+                get_sm_dpi.restype = ctypes.c_int
+                cx_big = int(get_sm_dpi(11, dpi) or 32)  # SM_CXICON
+                cy_big = int(get_sm_dpi(12, dpi) or 32)  # SM_CYICON
+                cx_sm = int(get_sm_dpi(49, dpi) or 16)   # SM_CXSMICON
+                cy_sm = int(get_sm_dpi(50, dpi) or 16)   # SM_CYSMICON
+            else:
+                cx_big = int(_user32.GetSystemMetrics(11) or 32)  # SM_CXICON (32, 40, 48)
+                cy_big = int(_user32.GetSystemMetrics(12) or 32)  # SM_CYICON
+                cx_sm = int(_user32.GetSystemMetrics(49) or 16)   # SM_CXSMICON (16, 20, 24)
+                cy_sm = int(_user32.GetSystemMetrics(50) or 16)   # SM_CYSMICON
 
             hicon_big = _user32.LoadImageW(None, ico_path, _IMAGE_ICON, cx_big, cy_big, _LR_LOADFROMFILE)
             hicon_small = _user32.LoadImageW(None, ico_path, _IMAGE_ICON, cx_sm, cy_sm, _LR_LOADFROMFILE)

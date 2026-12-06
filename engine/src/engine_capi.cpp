@@ -1,4 +1,4 @@
-#include "phonoryx_capi.h"
+#include "phonoodle_capi.h"
 #include "audio_graph.hpp"
 #include "process_manager.hpp"
 
@@ -149,45 +149,45 @@ AF_API int32_t af_clear_source_audio(
     return engine->impl.clear_source_audio(node_id) ? 0 : -1;
 }
 
-/* Modern Phonoryx C ABI exports */
-AF_API phonoryx_engine_t* phonoryx_engine_create(uint32_t sample_rate, uint32_t block_frames) {
+/* Modern Phonoodle C ABI exports */
+AF_API phonoodle_engine_t* phonoodle_engine_create(uint32_t sample_rate, uint32_t block_frames) {
     return af_engine_create(sample_rate, block_frames);
 }
 
-AF_API void phonoryx_engine_destroy(phonoryx_engine_t* engine) {
+AF_API void phonoodle_engine_destroy(phonoodle_engine_t* engine) {
     af_engine_destroy(engine);
 }
 
-AF_API int32_t phonoryx_engine_start(phonoryx_engine_t* engine) {
+AF_API int32_t phonoodle_engine_start(phonoodle_engine_t* engine) {
     return af_engine_start(engine);
 }
 
-AF_API void phonoryx_engine_stop(phonoryx_engine_t* engine) {
+AF_API void phonoodle_engine_stop(phonoodle_engine_t* engine) {
     af_engine_stop(engine);
 }
 
-AF_API int32_t phonoryx_enumerate_devices(
-    phonoryx_engine_t* engine,
-    phonoryx_device_info_t* out_devices,
+AF_API int32_t phonoodle_enumerate_devices(
+    phonoodle_engine_t* engine,
+    phonoodle_device_info_t* out_devices,
     int32_t max_devices)
 {
     return af_enumerate_devices(engine, out_devices, max_devices);
 }
 
-AF_API uint64_t phonoryx_get_device_change_seq(phonoryx_engine_t* engine) {
+AF_API uint64_t phonoodle_get_device_change_seq(phonoodle_engine_t* engine) {
     return af_get_device_change_seq(engine);
 }
 
-AF_API int32_t phonoryx_enumerate_processes(
-    phonoryx_engine_t* engine,
-    phonoryx_process_info_t* out_processes,
+AF_API int32_t phonoodle_enumerate_processes(
+    phonoodle_engine_t* engine,
+    phonoodle_process_info_t* out_processes,
     int32_t max_processes)
 {
     return af_enumerate_processes(engine, out_processes, max_processes);
 }
 
-AF_API int32_t phonoryx_graph_apply_json(
-    phonoryx_engine_t* engine,
+AF_API int32_t phonoodle_graph_apply_json(
+    phonoodle_engine_t* engine,
     const char* graph_json,
     char* err_buf,
     int32_t err_cap)
@@ -195,8 +195,8 @@ AF_API int32_t phonoryx_graph_apply_json(
     return af_graph_apply_json(engine, graph_json, err_buf, err_cap);
 }
 
-AF_API int32_t phonoryx_node_set_float_param(
-    phonoryx_engine_t* engine,
+AF_API int32_t phonoodle_node_set_float_param(
+    phonoodle_engine_t* engine,
     uint64_t node_id,
     const char* param_name,
     float value)
@@ -204,8 +204,8 @@ AF_API int32_t phonoryx_node_set_float_param(
     return af_node_set_float_param(engine, node_id, param_name, value);
 }
 
-AF_API int32_t phonoryx_node_set_int_param(
-    phonoryx_engine_t* engine,
+AF_API int32_t phonoodle_node_set_int_param(
+    phonoodle_engine_t* engine,
     uint64_t node_id,
     const char* param_name,
     int32_t value)
@@ -213,31 +213,31 @@ AF_API int32_t phonoryx_node_set_int_param(
     return af_node_set_int_param(engine, node_id, param_name, value);
 }
 
-AF_API int32_t phonoryx_get_node_meters(
-    phonoryx_engine_t* engine,
-    phonoryx_node_meter_t* out_meters,
+AF_API int32_t phonoodle_get_node_meters(
+    phonoodle_engine_t* engine,
+    phonoodle_node_meter_t* out_meters,
     int32_t max_meters)
 {
     return af_get_node_meters(engine, out_meters, max_meters);
 }
 
-AF_API int32_t phonoryx_get_engine_stats(
-    phonoryx_engine_t* engine,
-    phonoryx_engine_stats_t* out_stats)
+AF_API int32_t phonoodle_get_engine_stats(
+    phonoodle_engine_t* engine,
+    phonoodle_engine_stats_t* out_stats)
 {
     return af_get_engine_stats(engine, out_stats);
 }
 
-AF_API int32_t phonoryx_poll_logs(
-    phonoryx_engine_t* engine,
-    phonoryx_log_entry_t* out_logs,
+AF_API int32_t phonoodle_poll_logs(
+    phonoodle_engine_t* engine,
+    phonoodle_log_entry_t* out_logs,
     int32_t max_logs)
 {
     return af_poll_logs(engine, out_logs, max_logs);
 }
 
-AF_API int32_t phonoryx_push_source_audio(
-    phonoryx_engine_t* engine,
+AF_API int32_t phonoodle_push_source_audio(
+    phonoodle_engine_t* engine,
     uint64_t node_id,
     const float* stereo_in,
     int32_t frames)
@@ -245,8 +245,8 @@ AF_API int32_t phonoryx_push_source_audio(
     return af_push_source_audio(engine, node_id, stereo_in, frames);
 }
 
-AF_API int32_t phonoryx_clear_source_audio(
-    phonoryx_engine_t* engine,
+AF_API int32_t phonoodle_clear_source_audio(
+    phonoodle_engine_t* engine,
     uint64_t node_id)
 {
     return af_clear_source_audio(engine, node_id);

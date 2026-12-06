@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller specification for Phonoryx Studio."""
+"""PyInstaller specification for Phonoodle Studio."""
 
 import os
 
@@ -13,9 +13,9 @@ if os.path.isdir(icons_dir):
 
 binaries = []
 dll_candidates = [
-    os.path.join(base_dir, "assets", "bin", "phonoryx_engine.dll"),
-    os.path.join(base_dir, "build", "bin", "Release", "phonoryx_engine.dll"),
-    os.path.join(base_dir, "build", "engine", "bin", "Release", "phonoryx_engine.dll"),
+    os.path.join(base_dir, "assets", "bin", "phonoodle_engine.dll"),
+    os.path.join(base_dir, "build", "bin", "Release", "phonoodle_engine.dll"),
+    os.path.join(base_dir, "build", "engine", "bin", "Release", "phonoodle_engine.dll"),
 ]
 for dll_path in dll_candidates:
     if os.path.isfile(dll_path):
@@ -28,20 +28,20 @@ hiddenimports = [
     "PySide6.QtWidgets",
     "shiboken6",
     "soundfile",
-    "phonoryx",
-    "phonoryx.__main__",
-    "phonoryx.engine_bridge",
-    "phonoryx.models",
-    "phonoryx.models.graph_model",
-    "phonoryx.player_service",
-    "phonoryx.ui",
-    "phonoryx.ui.canvas",
-    "phonoryx.ui.icons",
-    "phonoryx.ui.main_window",
-    "phonoryx.ui.panels",
-    "phonoryx.ui.theme",
-    "phonoryx.ui.widget_helpers",
-    "phonoryx.ui.workflow_tabs",
+    "phonoodle",
+    "phonoodle.__main__",
+    "phonoodle.engine_bridge",
+    "phonoodle.models",
+    "phonoodle.models.graph_model",
+    "phonoodle.player_service",
+    "phonoodle.ui",
+    "phonoodle.ui.canvas",
+    "phonoodle.ui.icons",
+    "phonoodle.ui.main_window",
+    "phonoodle.ui.panels",
+    "phonoodle.ui.theme",
+    "phonoodle.ui.widget_helpers",
+    "phonoodle.ui.workflow_tabs",
 ]
 
 icon_path = os.path.join(base_dir, "assets", "icons", "app_icon.ico")
@@ -177,7 +177,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="Phonoryx",
+    name="Phonoodle",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -198,5 +198,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="Phonoryx",
+    name="Phonoodle",
 )

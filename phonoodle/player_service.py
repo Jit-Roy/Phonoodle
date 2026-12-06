@@ -11,7 +11,7 @@ try:
 except ImportError:
     from PyQt6.QtCore import QObject, QThread, Signal
 
-logger = logging.getLogger("phonoryx.player_service")
+logger = logging.getLogger("phonoodle.player_service")
 
 
 def resample_audio(audio: np.ndarray, orig_sr: int, target_sr: int = 48000) -> np.ndarray:

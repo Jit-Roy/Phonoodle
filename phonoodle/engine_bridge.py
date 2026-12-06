@@ -1,4 +1,4 @@
-"""ctypes C ABI bridge to the native C++20 Phonoryx real-time audio engine."""
+"""ctypes C ABI bridge to the native C++20 Phonoodle real-time audio engine."""
 
 from __future__ import annotations
 
@@ -173,7 +173,7 @@ class LogEntry:
 
 
 def find_engine_dll() -> Path:
-    env_path = os.environ.get("PHONORYX_ENGINE_DLL")
+    env_path = os.environ.get("PHONOODLE_ENGINE_DLL")
     if env_path:
         p = Path(env_path)
         if p.is_file():
@@ -186,27 +186,27 @@ def find_engine_dll() -> Path:
         if meipass:
             mp = Path(meipass)
             candidates.extend([
-                mp / "phonoryx_engine.dll",
-                mp / "assets" / "bin" / "phonoryx_engine.dll",
+                mp / "phonoodle_engine.dll",
+                mp / "assets" / "bin" / "phonoodle_engine.dll",
             ])
         candidates.extend([
-            exe_dir / "phonoryx_engine.dll",
-            exe_dir / "assets" / "bin" / "phonoryx_engine.dll",
+            exe_dir / "phonoodle_engine.dll",
+            exe_dir / "assets" / "bin" / "phonoodle_engine.dll",
         ])
 
     root = Path(__file__).resolve().parent.parent
     candidates.extend([
-        root / "build" / "engine" / "bin" / "Release" / "phonoryx_engine.dll",
-        root / "build" / "engine" / "bin" / "Debug" / "phonoryx_engine.dll",
-        root / "build" / "engine" / "bin" / "phonoryx_engine.dll",
-        root / "assets" / "bin" / "phonoryx_engine.dll",
-        Path(__file__).resolve().parent / "phonoryx_engine.dll",
+        root / "build" / "engine" / "bin" / "Release" / "phonoodle_engine.dll",
+        root / "build" / "engine" / "bin" / "Debug" / "phonoodle_engine.dll",
+        root / "build" / "engine" / "bin" / "phonoodle_engine.dll",
+        root / "assets" / "bin" / "phonoodle_engine.dll",
+        Path(__file__).resolve().parent / "phonoodle_engine.dll",
     ])
     for c in candidates:
         if c.is_file():
             return c
     raise FileNotFoundError(
-        "Could not find phonoryx_engine.dll. Ensure assets/bin/phonoryx_engine.dll is present "
+        "Could not find phonoodle_engine.dll. Ensure assets/bin/phonoodle_engine.dll is present "
         "or build engine/ with CMake first "
         f"(checked: {', '.join(str(x) for x in candidates)})"
     )
@@ -216,15 +216,15 @@ def _decode_cstr(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace").rstrip("\x00")
 
 
-# Modern Phonoryx aliases for C ABI structs
-_PhonoryxDeviceInfo = _AfDeviceInfo
-_PhonoryxProcessInfo = _AfProcessInfo
-_PhonoryxNodeMeter = _AfNodeMeter
-_PhonoryxEngineStats = _AfEngineStats
-_PhonoryxLogEntry = _AfLogEntry
+# Modern Phonoodle aliases for C ABI structs
+_PhonoodleDeviceInfo = _AfDeviceInfo
+_PhonoodleProcessInfo = _AfProcessInfo
+_PhonoodleNodeMeter = _AfNodeMeter
+_PhonoodleEngineStats = _AfEngineStats
+_PhonoodleLogEntry = _AfLogEntry
 
 
-class PhonoryxEngine:
+class PhonoodleEngine:
     """Thread-safe high-level wrapper over the native C++ audio engine DLL."""
 
     def __init__(
@@ -238,7 +238,7 @@ class PhonoryxEngine:
         self._bind_signatures()
         self._handle = self._call_create(sample_rate, block_frames)
         if not self._handle:
-            raise RuntimeError("phonoryx_engine_create returned NULL")
+            raise RuntimeError("phonoodle_engine_create returned NULL")
 
     def _bind_signatures(self) -> None:
         lib = self._lib
@@ -258,64 +258,64 @@ class PhonoryxEngine:
             return func
 
         self._fn_create = bind(
-            "phonoryx_engine_create", "af_engine_create",
+            "phonoodle_engine_create", "af_engine_create",
             [ctypes.c_uint32, ctypes.c_uint32], c_void_p
         )
         self._fn_destroy = bind(
-            "phonoryx_engine_destroy", "af_engine_destroy",
+            "phonoodle_engine_destroy", "af_engine_destroy",
             [c_void_p], None
         )
         self._fn_start = bind(
-            "phonoryx_engine_start", "af_engine_start",
+            "phonoodle_engine_start", "af_engine_start",
             [c_void_p], ctypes.c_int32
         )
         self._fn_stop = bind(
-            "phonoryx_engine_stop", "af_engine_stop",
+            "phonoodle_engine_stop", "af_engine_stop",
             [c_void_p], None
         )
         self._fn_enumerate_devices = bind(
-            "phonoryx_enumerate_devices", "af_enumerate_devices",
+            "phonoodle_enumerate_devices", "af_enumerate_devices",
             [c_void_p, ctypes.POINTER(_AfDeviceInfo), ctypes.c_int32], ctypes.c_int32
         )
         self._fn_get_device_change_seq = bind(
-            "phonoryx_get_device_change_seq", "af_get_device_change_seq",
+            "phonoodle_get_device_change_seq", "af_get_device_change_seq",
             [c_void_p], ctypes.c_uint64
         )
         self._fn_enumerate_processes = bind(
-            "phonoryx_enumerate_processes", "af_enumerate_processes",
+            "phonoodle_enumerate_processes", "af_enumerate_processes",
             [c_void_p, ctypes.POINTER(_AfProcessInfo), ctypes.c_int32], ctypes.c_int32
         )
         self._fn_graph_apply_json = bind(
-            "phonoryx_graph_apply_json", "af_graph_apply_json",
+            "phonoodle_graph_apply_json", "af_graph_apply_json",
             [c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int32], ctypes.c_int32
         )
         self._fn_node_set_float_param = bind(
-            "phonoryx_node_set_float_param", "af_node_set_float_param",
+            "phonoodle_node_set_float_param", "af_node_set_float_param",
             [c_void_p, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_float], ctypes.c_int32
         )
         self._fn_node_set_int_param = bind(
-            "phonoryx_node_set_int_param", "af_node_set_int_param",
+            "phonoodle_node_set_int_param", "af_node_set_int_param",
             [c_void_p, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_int32], ctypes.c_int32
         )
         self._fn_get_node_meters = bind(
-            "phonoryx_get_node_meters", "af_get_node_meters",
+            "phonoodle_get_node_meters", "af_get_node_meters",
             [c_void_p, ctypes.POINTER(_AfNodeMeter), ctypes.c_int32], ctypes.c_int32
         )
         self._fn_get_engine_stats = bind(
-            "phonoryx_get_engine_stats", "af_get_engine_stats",
+            "phonoodle_get_engine_stats", "af_get_engine_stats",
             [c_void_p, ctypes.POINTER(_AfEngineStats)], ctypes.c_int32
         )
         self._fn_poll_logs = bind(
-            "phonoryx_poll_logs", "af_poll_logs",
+            "phonoodle_poll_logs", "af_poll_logs",
             [c_void_p, ctypes.POINTER(_AfLogEntry), ctypes.c_int32], ctypes.c_int32
         )
         self._fn_push_source_audio = bind(
-            "phonoryx_push_source_audio", "af_push_source_audio",
+            "phonoodle_push_source_audio", "af_push_source_audio",
             [c_void_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_float), ctypes.c_int32],
             ctypes.c_int32,
         )
         self._fn_clear_source_audio = bind(
-            "phonoryx_clear_source_audio", "af_clear_source_audio",
+            "phonoodle_clear_source_audio", "af_clear_source_audio",
             [c_void_p, ctypes.c_uint64],
             ctypes.c_int32,
         )
@@ -331,7 +331,7 @@ class PhonoryxEngine:
             self._lib.af_engine_destroy(self._handle)
             self._handle = None
 
-    def __enter__(self) -> "PhonoryxEngine":
+    def __enter__(self) -> "PhonoodleEngine":
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:

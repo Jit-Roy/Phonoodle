@@ -1,4 +1,4 @@
-"""Module entrypoint for `python -m phonoryx`."""
+"""Module entrypoint for `python -m phonoodle`."""
 
 from __future__ import annotations
 
@@ -10,26 +10,26 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from phonoryx import get_base_dir
-from phonoryx.ui.main_window import PhonoryxMainWindow
+from phonoodle import get_base_dir
+from phonoodle.ui.main_window import PhonoodleMainWindow
 
 
 def main() -> int:
-    # Inform Windows Shell of explicit AppUserModelID so the taskbar binds Phonoryx's icon
+    # Inform Windows Shell of explicit AppUserModelID so the taskbar binds Phonoodle's icon
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhonoryxStudio.Phonoryx.1.0")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhonoodleStudio.Phonoodle.1.0")
     except Exception:
         pass
 
     app = QApplication(sys.argv)
-    app.setApplicationName("Phonoryx")
-    app.setOrganizationName("PhonoryxStudio")
+    app.setApplicationName("Phonoodle")
+    app.setOrganizationName("PhonoodleStudio")
 
     ico_path = os.path.join(get_base_dir(), "assets", "icons", "app_icon.ico")
     if os.path.exists(ico_path):
         app.setWindowIcon(QIcon(ico_path))
 
-    win = PhonoryxMainWindow()
+    win = PhonoodleMainWindow()
     if len(sys.argv) > 1:
         p = Path(sys.argv[1])
         if p.is_file():

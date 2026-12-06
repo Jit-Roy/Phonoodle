@@ -12,7 +12,7 @@ build/
 dist/
 out/
 *.dll
-!assets/bin/phonoryx_engine.dll
+!assets/bin/phonoodle_engine.dll
 *.exe
 *.lib
 *.exp
@@ -24,9 +24,9 @@ out/
 *.lastbuildstate
 
 # Local Runtime / Editor Logs & Artifacts
-.phonoryx_err.txt
+.phonoodle_err.txt
 .vscode/
 .vs/
 *.user
-*.phonoryx
+*.phonoodle
 

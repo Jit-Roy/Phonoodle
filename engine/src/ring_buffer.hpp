@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <chrono>
 
-#include "phonoryx_capi.h"
+#include "phonoodle_capi.h"
 
 namespace af {
 
@@ -208,7 +208,7 @@ private:
 
 } // namespace af
 
-namespace phonoryx {
+namespace phonoodle {
     using af::StereoRingBuffer;
     using af::LogQueue;
 }

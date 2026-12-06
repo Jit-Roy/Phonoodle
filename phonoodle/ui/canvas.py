@@ -50,16 +50,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from phonoryx.engine_bridge import DeviceInfo, NodeMeter, NodeType, ProcessInfo
-from phonoryx.models.graph_model import (
+from phonoodle.engine_bridge import DeviceInfo, NodeMeter, NodeType, ProcessInfo
+from phonoodle.models.graph_model import (
     ConnectionModel,
     GroupModel,
     NodeCategory,
     NodeModel,
     ProjectModel,
 )
-from phonoryx.ui.icons import draw_node_type_icon, ui_icon
-from phonoryx.ui.theme import (
+from phonoodle.ui.icons import draw_node_type_icon, ui_icon
+from phonoodle.ui.theme import (
     CANVAS_BG,
     CANVAS_GRID_MAJOR,
     CANVAS_GRID_MINOR,
@@ -79,7 +79,7 @@ from phonoryx.ui.theme import (
     WIRE_IDLE_COLOR,
     WIRE_SELECTED_COLOR,
 )
-from phonoryx.ui.widget_helpers import (
+from phonoodle.ui.widget_helpers import (
     EQ_BAND_LABELS,
     build_device_combo_entries,
     build_process_combo_entries,
@@ -99,7 +99,7 @@ HEADER_HEIGHT = 28.0
 PORT_ROW_HEIGHT = 20.0
 FOOTER_HEIGHT = 18.0
 PORT_RADIUS = 6.0
-NODE_DRAG_MIME_TYPE = "application/x-phonoryx-node"
+NODE_DRAG_MIME_TYPE = "application/x-phonoodle-node"
 
 _RESIZE_CURSORS = {
     "NW": Qt.CursorShape.SizeFDiagCursor,
@@ -906,7 +906,7 @@ class NodeItem(QGraphicsObject):
             act_row.addWidget(self.lbl_player_status, 1)
             lay.addLayout(act_row)
 
-            from phonoryx.player_service import get_player_manager
+            from phonoodle.player_service import get_player_manager
             pm = get_player_manager()
             pm.playback_started.connect(self._on_player_manager_started)
             pm.playback_progress.connect(self._on_player_manager_progress)
@@ -1195,7 +1195,7 @@ class NodeItem(QGraphicsObject):
         path, _ = QFileDialog.getSaveFileName(
             self.canvas,
             "Select Output WAV Recording Path",
-            self.model.file_path or "phonoryx_recording.wav",
+            self.model.file_path or "phonoodle_recording.wav",
             "WAV Files (*.wav)",
         )
         if path and self.edit_file is not None:
@@ -1276,7 +1276,7 @@ class NodeItem(QGraphicsObject):
                     self.lbl_player_status.setText("No file selected")
                     self.lbl_player_status.setStyleSheet("color: #F87171; font-size: 10px;")
                 return
-        from phonoryx.player_service import get_player_manager
+        from phonoodle.player_service import get_player_manager
         pm = get_player_manager()
         pm.play(
             engine=self.canvas.engine,
@@ -1288,7 +1288,7 @@ class NodeItem(QGraphicsObject):
     def _on_player_loop_clicked(self) -> None:
         self.model.loop = not self.model.loop
         self._update_loop_btn_style()
-        from phonoryx.player_service import get_player_manager
+        from phonoodle.player_service import get_player_manager
         get_player_manager().set_loop(self.model.id, self.model.loop)
         self.canvas.workspace_modified.emit()
 
@@ -1311,7 +1311,7 @@ class NodeItem(QGraphicsObject):
             )
 
     def _on_player_stop_clicked(self) -> None:
-        from phonoryx.player_service import get_player_manager
+        from phonoodle.player_service import get_player_manager
         get_player_manager().stop(self.canvas.engine, self.model.id)
 
     def _on_player_manager_started(self, node_id: int) -> None:
@@ -2251,7 +2251,7 @@ class NodeCanvas(QGraphicsView):
         min_y = min(item.model.y for item in selected_items)
 
         payload = {
-            "phonoryx_nodes": True,
+            "phonoodle_nodes": True,
             "origin": [min_x, min_y],
             "nodes": nodes_data,
             "connections": connections_data,
@@ -2277,7 +2277,7 @@ class NodeCanvas(QGraphicsView):
         except Exception:
             return False
 
-        if not isinstance(data, dict) or not data.get("phonoryx_nodes"):
+        if not isinstance(data, dict) or not data.get("phonoodle_nodes"):
             return False
 
         nodes_data = data.get("nodes", [])
@@ -3058,7 +3058,7 @@ class NodeCanvas(QGraphicsView):
         if clipboard is not None and clipboard.text():
             try:
                 cd = json.loads(clipboard.text())
-                can_paste = isinstance(cd, dict) and bool(cd.get("phonoryx_nodes"))
+                can_paste = isinstance(cd, dict) and bool(cd.get("phonoodle_nodes"))
             except Exception:
                 pass
 
@@ -3070,7 +3070,7 @@ class NodeCanvas(QGraphicsView):
         proc_menu = menu.addMenu("Add Processing Node")
         out_menu = menu.addMenu("Add Output Node")
         actions = {}
-        from phonoryx.models.graph_model import NODE_SPECS
+        from phonoodle.models.graph_model import NODE_SPECS
 
         for nt, spec in NODE_SPECS.items():
             target_menu = (

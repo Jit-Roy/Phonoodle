@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Unified build orchestration script for Phonoryx.
+"""Unified build orchestration script for Phonoodle.
 
 Usage:
-    python scripts/build.py            # Build standalone Phonoryx executable & portable zip
+    python scripts/build.py            # Build standalone Phonoodle executable & portable zip
     python scripts/build.py --publish  # Build and upload to GitHub Release v2
 """
 
@@ -26,9 +26,9 @@ def run_cmd(cmd: list[str], cwd: Path | None = None) -> None:
 
 
 def clean_duplicate_dlls(dist_dir: Path) -> None:
-    """Ensure only the canonical _internal/phonoryx_engine.dll is kept."""
+    """Ensure only the canonical _internal/phonoodle_engine.dll is kept."""
     redundant_paths = [
-        dist_dir / "phonoryx_engine.dll",
+        dist_dir / "phonoodle_engine.dll",
         dist_dir / "assets" / "bin",
         dist_dir / "_internal" / "assets" / "bin",
     ]
@@ -62,11 +62,11 @@ def create_zip(source_dir: Path, zip_dest: Path) -> int:
 
 def build_app() -> Path:
     print("\n" + "=" * 60)
-    print(" BUILDING PHONORYX STANDALONE DISTRIBUTION")
+    print(" BUILDING PHONOODLE STANDALONE DISTRIBUTION")
     print("=" * 60)
-    spec_path = ROOT / "Phonoryx.spec"
+    spec_path = ROOT / "Phonoodle.spec"
     target_dist = ROOT / "dist"
-    work_temp = ROOT / "build" / "Phonoryx"
+    work_temp = ROOT / "build" / "Phonoodle"
 
     shutil.rmtree(work_temp, ignore_errors=True)
 
@@ -78,14 +78,14 @@ def build_app() -> Path:
         "--workpath", str(work_temp),
     ])
 
-    app_dir = target_dist / "Phonoryx"
+    app_dir = target_dist / "Phonoodle"
     clean_duplicate_dlls(app_dir)
 
-    zip_out = target_dist / "Phonoryx-v2-windows-x64.zip"
+    zip_out = target_dist / "Phonoodle-v2-windows-x64.zip"
     create_zip(app_dir, zip_out)
 
-    print(f"[COMPLETE] Phonoryx executable ready at: {app_dir / 'Phonoryx.exe'}")
-    print(f"[COMPLETE] Phonoryx archive ready at:    {zip_out}")
+    print(f"[COMPLETE] Phonoodle executable ready at: {app_dir / 'Phonoodle.exe'}")
+    print(f"[COMPLETE] Phonoodle archive ready at:    {zip_out}")
     return zip_out
 
 
@@ -97,7 +97,7 @@ def publish_release() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Phonoryx Build Orchestrator")
+    parser = argparse.ArgumentParser(description="Phonoodle Build Orchestrator")
     parser.add_argument("--publish", action="store_true", help="Build and upload to GitHub Release v2")
     args = parser.parse_args()
 

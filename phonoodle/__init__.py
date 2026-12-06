@@ -1,4 +1,4 @@
-"""Phonoryx — Node-Based Windows Audio Routing Studio."""
+"""Phonoodle — Node-Based Windows Audio Routing Studio."""
 
 from __future__ import annotations
 

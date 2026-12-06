@@ -208,7 +208,7 @@ private:
 
 } // namespace af::json
 
-namespace phonoryx {
+namespace phonoodle {
     namespace json = af::json;
 }
 

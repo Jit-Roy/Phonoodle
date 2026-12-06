@@ -422,7 +422,7 @@ private:
 
 } // namespace af
 
-namespace phonoryx {
+namespace phonoodle {
     using af::StereoConverterResampler;
 }
 

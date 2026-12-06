@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="assets/icons/app_icon.png" alt="Phonoryx Logo" width="160" />
+  <img src="assets/icons/app_icon.png" alt="Phonoodle Logo" width="160" />
   <br />
-  <img src="assets/icons/phonoryx_title.svg" alt="Phonoryx" width="260" />
+  <img src="assets/icons/phonoodle_title.svg" alt="Phonoodle" width="260" />
 
   <br /><br />
 
@@ -19,7 +19,7 @@
 
   <br />
 
-  ![Phonoryx Studio](assets/screenshot.png)
+  ![Phonoodle Studio](assets/screenshot.png)
 </div>
 
 ---
@@ -28,10 +28,10 @@
 
 Ready-to-run portable standalone build for Windows (no Python or development environment setup required):
 
-- 📦 **Latest Release:** [**Phonoryx v2**](https://github.com/Jit-Roy/Phonoryx/releases/tag/v2)
-- 💾 **Direct Download:** [**Phonoryx-v2-windows-x64.zip**](https://github.com/Jit-Roy/Phonoryx/releases/download/v2/Phonoryx-v2-windows-x64.zip) (~35.7 MB)
+- 📦 **Latest Release:** [**Phonoodle v2**](https://github.com/Jit-Roy/Phonoryx/releases/tag/v2)
+- 💾 **Direct Download:** [**Phonoodle-v2-windows-x64.zip**](https://github.com/Jit-Roy/Phonoryx/releases/download/v2/Phonoodle-v2-windows-x64.zip) (~35.8 MB)
 
-Simply extract the zip archive and run `Phonoryx.exe`.
+Simply extract the zip archive and run `Phonoodle.exe`.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ Simply extract the zip archive and run `Phonoryx.exe`.
   > Windows 10/11 WASAPI Process Loopback support is required for per-application audio capture.
 - **Python:** Python `3.10` – `3.12` (when running from source or building the executable)
 - **Visual C++ Redistributable:** Microsoft Visual C++ Redistributable (x64)
-- **No CMake or C++ Compiler Required:** A precompiled native audio engine (`assets/bin/phonoryx_engine.dll`) is already bundled in this repository, so end users do **not** need CMake or Visual Studio Build Tools.
+- **No CMake or C++ Compiler Required:** A precompiled native audio engine (`assets/bin/phonoodle_engine.dll`) is already bundled in this repository, so end users do **not** need CMake or Visual Studio Build Tools.
 - **Optional Virtual Audio Cables:** [VB-Cable](https://vb-audio.com/Cable/) or similar virtual audio drivers if you want virtual cable input/output routing endpoints.
 
 ## Installing Requirements
@@ -54,7 +54,7 @@ pip install -r requirements.txt
 
 ## Running the App
 
-Launch Phonoryx directly from source (no CMake build step needed):
+Launch Phonoodle directly from source (no CMake build step needed):
 
 ```powershell
 python main.py
@@ -63,36 +63,36 @@ python main.py
 Or run the package module directly:
 
 ```powershell
-python -m phonoryx
+python -m phonoodle
 ```
 
 ## Building the Executable
 
-A preconfigured [`Phonoryx.spec`](Phonoryx.spec) and build script (`scripts/build.py`) are included to bundle `assets/`, the precompiled `phonoryx_engine.dll`, and the application icon (`assets/icons/app_icon.ico`):
+A preconfigured [`Phonoodle.spec`](Phonoodle.spec) and build script (`scripts/build.py`) are included to bundle `assets/`, the precompiled `phonoodle_engine.dll`, and the application icon (`assets/icons/app_icon.ico`):
 
 ```powershell
 # Build the standalone executable and portable zip archive:
 python scripts/build.py
 
 # Or run PyInstaller directly:
-pyinstaller Phonoryx.spec --noconfirm
+pyinstaller Phonoodle.spec --noconfirm
 ```
 
-The standalone bundle is written to `dist\Phonoryx\Phonoryx.exe` (and packaged to `dist\Phonoryx-v2-windows-x64.zip`). End users can run it directly with zero CMake or Python setup.
+The standalone bundle is written to `dist\Phonoodle\Phonoodle.exe` (and packaged to `dist\Phonoodle-v2-windows-x64.zip`). End users can run it directly with zero CMake or Python setup.
 
 ## Cache Location
 
-Phonoryx stores its workspace cache (`workspace_cache.json` — open tabs, node layouts, device/app selections, and dock state) in the Windows `LocalAppData` folder:
+Phonoodle stores its workspace cache (`workspace_cache.json` — open tabs, node layouts, device/app selections, and dock state) in the Windows `LocalAppData` folder:
 
 ```text
-%LOCALAPPDATA%\Phonoryx
+%LOCALAPPDATA%\Phonoodle
 ```
 
-(Typically `C:\Users\<YourUsername>\AppData\Local\Phonoryx\workspace_cache.json`.)
+(Typically `C:\Users\<YourUsername>\AppData\Local\Phonoodle\workspace_cache.json`.)
 
 ## Supported Virtual Audio Drivers
 
-Phonoryx detects and integrates with standard Windows virtual audio drivers through WASAPI shared mode. The engine's `DeviceManager` automatically recognizes virtual endpoints by inspecting driver friendly names (matching `virtual`, `cable`, `voicemeeter`, and `wave link`):
+Phonoodle detects and integrates with standard Windows virtual audio drivers through WASAPI shared mode. The engine's `DeviceManager` automatically recognizes virtual endpoints by inspecting driver friendly names (matching `virtual`, `cable`, `voicemeeter`, and `wave link`):
 
 - **VB-Audio CABLE**: VB-Cable Standard, A+B, and C+D virtual audio cables.
 - **VB-Audio VoiceMeeter**: VoiceMeeter Input / Output, VoiceMeeter Aux, and VoiceMeeter VAIO3.
@@ -100,11 +100,11 @@ Phonoryx detects and integrates with standard Windows virtual audio drivers thro
 - **Elgato Wave Link**: Virtual routing channels (System, Game, Music, Browser, Voice Chat, SFX, Aux).
 - **Windows Virtual & Loopback Endpoints**: Steam Streaming Audio, OBS Virtual Audio, and system-defined virtual endpoints.
 
-Virtual inputs and outputs are marked with `is_virtual = true` in device lists, allowing Phonoryx to route inter-application audio without hardware loopback cables.
+Virtual inputs and outputs are marked with `is_virtual = true` in device lists, allowing Phonoodle to route inter-application audio without hardware loopback cables.
 
 ## License & Third-Party Notices
 
 This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
 
 ### Third-Party Libraries (LGPLv3)
-Phonoryx utilizes **PySide6** and **Qt6**, which are licensed under the **GNU Lesser General Public License version 3 (LGPLv3)**. Phonoryx interfaces with Qt dynamically via shared libraries (`.pyd` and `.dll`). In compliance with LGPLv3, users have the right to inspect, modify, and relink the Qt/PySide6 libraries used by Phonoryx (including replacing the Qt binaries inside `_internal/PySide6/` in the standalone distribution). Upstream Qt source code is available at [qt.io](https://download.qt.io/official_releases/qt/) and [code.qt.io](https://code.qt.io/cgit/pyside/pyside-setup.git).
+Phonoodle utilizes **PySide6** and **Qt6**, which are licensed under the **GNU Lesser General Public License version 3 (LGPLv3)**. Phonoodle interfaces with Qt dynamically via shared libraries (`.pyd` and `.dll`). In compliance with LGPLv3, users have the right to inspect, modify, and relink the Qt/PySide6 libraries used by Phonoodle (including replacing the Qt binaries inside `_internal/PySide6/` in the standalone distribution). Upstream Qt source code is available at [qt.io](https://download.qt.io/official_releases/qt/) and [code.qt.io](https://code.qt.io/cgit/pyside/pyside-setup.git).

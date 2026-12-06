@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "phonoryx_capi.h"
+#include "phonoodle_capi.h"
 #include "ring_buffer.hpp"
 
 namespace af {

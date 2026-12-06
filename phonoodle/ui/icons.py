@@ -1,4 +1,4 @@
-"""Colorful vector icon system for Phonoryx Studio."""
+"""Colorful vector icon system for Phonoodle Studio."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ from PySide6.QtGui import (
     QPolygonF,
 )
 
-from phonoryx.engine_bridge import DataFlow, NodeType
-from phonoryx.ui.theme import (
+from phonoodle.engine_bridge import DataFlow, NodeType
+from phonoodle.ui.theme import (
     NODE_ACCENT_COLORS,
     ONENOTE_BRAND_LAVENDER,
     ONENOTE_BRAND_PLUM,
@@ -51,35 +51,84 @@ def _render_icon(draw_fn: Callable[[QPainter, QRectF], None], size: int = 18) ->
 
 
 def _draw_app_brand(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    # Crisp transparent branding: amber bars + neon magenta routing branches & circular output nodes
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#FFB020"))
-    bar_w = max(1.8, w * 0.085)
-    corner = bar_w * 0.45
-    p.drawRoundedRect(QRectF(w * 0.04, h * 0.38, bar_w, h * 0.24), corner, corner)
-    p.drawRoundedRect(QRectF(w * 0.16, h * 0.26, bar_w, h * 0.48), corner, corner)
-    p.drawRoundedRect(QRectF(w * 0.28, h * 0.33, bar_w, h * 0.34), corner, corner)
+    p.save()
+    try:
+        side = min(r.width(), r.height())
+        if side <= 0.0:
+            return
+        scale = side / 237.0
+        cx = r.x() + r.width() * 0.5
+        cy = r.y() + r.height() * 0.5
+        p.translate(cx, cy)
+        p.scale(scale, scale)
+        p.translate(-128.0, -128.0)
 
-    stroke_w = max(1.8, w * 0.065)
-    pen = _pen("#FF1F8E", stroke_w)
-    p.setPen(pen)
-    p.setBrush(Qt.BrushStyle.NoBrush)
+        # Transparent disc with warm amber-to-red gradient ring
+        g_ring = QLinearGradient(14.0, 200.0, 242.0, 56.0)
+        g_ring.setColorAt(0.0, QColor("#FFC400"))
+        g_ring.setColorAt(0.5, QColor("#FF7A00"))
+        g_ring.setColorAt(1.0, QColor("#E8262D"))
+        ring_pen = QPen(QBrush(g_ring), 15.0)
+        ring_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(ring_pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(128.0, 128.0), 109.5, 109.5)
 
-    hub = QPointF(w * 0.42, h * 0.50)
-    p.drawLine(hub, QPointF(w * 0.74, h * 0.50))
-    for end_y in (0.23, 0.77):
-        branch = QPainterPath(hub)
-        branch.cubicTo(
-            QPointF(w * 0.52, h * 0.50),
-            QPointF(w * 0.56, h * end_y),
-            QPointF(w * 0.74, h * end_y),
-        )
-        p.drawPath(branch)
+        # Centered routing motif inside the ring
+        p.translate(128.0, 128.0)
+        p.scale(0.9, 0.9)
+        p.translate(-128.5, -112.0)
 
-    node_r = max(2.0, w * 0.08)
-    for end_y in (0.23, 0.50, 0.77):
-        p.drawEllipse(QPointF(w * 0.84, h * end_y), node_r, node_r)
+        def _grad(x1: float, y1: float, x2: float, y2: float, c0: str, c1: str) -> QLinearGradient:
+            g = QLinearGradient(x1, y1, x2, y2)
+            g.setColorAt(0.0, QColor(c0))
+            g.setColorAt(1.0, QColor(c1))
+            return g
+
+        g_w1 = _grad(38.0, 50.0, 122.0, 112.0, "#FFD000", "#FF9500")
+        g_w2 = _grad(38.0, 112.0, 122.0, 112.0, "#FF9A00", "#FF5A1F")
+        g_w3 = _grad(38.0, 174.0, 122.0, 112.0, "#FF4B2E", "#D4151F")
+        g_wv = _grad(122.0, 112.0, 220.0, 112.0, "#FF7A00", "#E8262D")
+
+        def _branch_pen(grad: QLinearGradient, width: float = 10.0) -> QPen:
+            pen = QPen(QBrush(grad), width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            return pen
+
+        path1 = QPainterPath(QPointF(62.0, 62.0))
+        path1.cubicTo(QPointF(92.0, 62.0), QPointF(92.0, 112.0), QPointF(122.0, 112.0))
+        p.setPen(_branch_pen(g_w1))
+        p.drawPath(path1)
+
+        p.setPen(_branch_pen(g_w2))
+        p.drawLine(QPointF(62.0, 112.0), QPointF(122.0, 112.0))
+
+        path3 = QPainterPath(QPointF(62.0, 162.0))
+        path3.cubicTo(QPointF(92.0, 162.0), QPointF(92.0, 112.0), QPointF(122.0, 112.0))
+        p.setPen(_branch_pen(g_w3))
+        p.drawPath(path3)
+
+        wave = QPainterPath(QPointF(122.0, 112.0))
+        wave.cubicTo(QPointF(130.0, 80.0), QPointF(146.0, 80.0), QPointF(154.0, 112.0))
+        wave.cubicTo(QPointF(162.0, 144.0), QPointF(178.0, 144.0), QPointF(186.0, 112.0))
+        wave.lineTo(QPointF(194.0, 112.0))
+        p.setPen(_branch_pen(g_wv))
+        p.drawPath(wave)
+
+        p.setPen(Qt.PenStyle.NoPen)
+        for cy_pt, grad in ((62.0, g_w1), (112.0, g_w2), (162.0, g_w3)):
+            p.setBrush(QBrush(grad))
+            p.drawEllipse(QPointF(50.0, cy_pt), 14.0, 14.0)
+
+        p.setBrush(QColor("#FF7A00"))
+        p.drawEllipse(QPointF(122.0, 112.0), 10.0, 10.0)
+
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(_branch_pen(g_wv, 6.5))
+        p.drawEllipse(QPointF(206.0, 112.0), 12.0, 12.0)
+    finally:
+        p.restore()
 
 
 def _draw_section_tab(p: QPainter, r: QRectF, color_hex: str, running: bool = False) -> None:

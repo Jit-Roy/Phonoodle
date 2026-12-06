@@ -1,4 +1,4 @@
-#include "phonoryx_capi.h"
+#include "phonoodle_capi.h"
 #include "audio_graph.hpp"
 #include "device_manager.hpp"
 #include "drift_controller.hpp"
@@ -156,7 +156,7 @@ void test_cycle_and_validation_rejection() {
 }
 
 void test_dynamic_routing_preserves_active_route_and_wav() {
-    auto wav_path = std::filesystem::temp_directory_path() / "phonoryx_test_rec.wav";
+    auto wav_path = std::filesystem::temp_directory_path() / "phonoodle_test_rec.wav";
     std::filesystem::remove(wav_path);
 
     af::AudioEngine engine(48000, 128);
@@ -633,24 +633,24 @@ void test_automated_impulse_latency() {
     std::printf("[PASS] test_automated_impulse_latency\n");
 }
 
-void test_phonoryx_capi_exports() {
-    phonoryx_engine_t* eng = phonoryx_engine_create(48000, 256);
-    CHECK(eng != nullptr, "phonoryx_engine_create");
+void test_phonoodle_capi_exports() {
+    phonoodle_engine_t* eng = phonoodle_engine_create(48000, 256);
+    CHECK(eng != nullptr, "phonoodle_engine_create");
 
-    CHECK(phonoryx_engine_start(eng) == 0, "phonoryx_engine_start");
+    CHECK(phonoodle_engine_start(eng) == 0, "phonoodle_engine_start");
 
-    phonoryx_engine_stats_t stats{};
-    CHECK(phonoryx_get_engine_stats(eng, &stats) == 0, "phonoryx_get_engine_stats");
-    CHECK(stats.running == 1, "engine running via phonoryx stats");
+    phonoodle_engine_stats_t stats{};
+    CHECK(phonoodle_get_engine_stats(eng, &stats) == 0, "phonoodle_get_engine_stats");
+    CHECK(stats.running == 1, "engine running via phonoodle stats");
     CHECK(stats.block_frames == 256, "block frames 256");
 
-    phonoryx_log_entry_t logs[16];
-    int32_t log_count = phonoryx_poll_logs(eng, logs, 16);
-    CHECK(log_count >= 0, "phonoryx_poll_logs");
+    phonoodle_log_entry_t logs[16];
+    int32_t log_count = phonoodle_poll_logs(eng, logs, 16);
+    CHECK(log_count >= 0, "phonoodle_poll_logs");
 
-    phonoryx_engine_stop(eng);
-    phonoryx_engine_destroy(eng);
-    std::printf("[PASS] test_phonoryx_capi_exports\n");
+    phonoodle_engine_stop(eng);
+    phonoodle_engine_destroy(eng);
+    std::printf("[PASS] test_phonoodle_capi_exports\n");
 }
 
 void test_parameter_sanitization_and_output_limiter() {
@@ -845,17 +845,17 @@ int main() {
     test_log_queue_multithreaded_stress();
     test_clock_drift_long_run();
     test_automated_impulse_latency();
-    test_phonoryx_capi_exports();
+    test_phonoodle_capi_exports();
     test_parameter_sanitization_and_output_limiter();
     test_slaved_primary_output_clocking();
     test_slaved_clock_cadence_and_unusual_device_periods();
     test_audio_player_node_and_audio_push();
 
     if (g_failures > 0) {
-        std::fprintf(stderr, "Phonoryx C++ tests FAILED (%d failures)\n", g_failures);
+        std::fprintf(stderr, "Phonoodle C++ tests FAILED (%d failures)\n", g_failures);
         return 1;
     }
-    std::printf("All Phonoryx C++ engine tests PASSED!\n");
+    std::printf("All Phonoodle C++ engine tests PASSED!\n");
     return 0;
 }
 

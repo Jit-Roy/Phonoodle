@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "phonoryx_capi.h"
+#include "phonoodle_capi.h"
 #include "device_manager.hpp"
 #include "dsp_nodes.hpp"
 #include "ring_buffer.hpp"
@@ -69,7 +69,7 @@ struct CompiledGraphSnapshot {
 };
 
 /**
- * Master real-time Phonoryx engine & graph manager.
+ * Master real-time Phonoodle engine & graph manager.
  */
 class AudioEngine {
 public:
@@ -162,7 +162,7 @@ private:
 
 } // namespace af
 
-namespace phonoryx {
+namespace phonoodle {
     using af::AudioEngine;
     using af::GraphNodeSpec;
     using af::GraphConnectionSpec;

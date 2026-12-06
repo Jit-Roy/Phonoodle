@@ -1,17 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="87.5 131 252 252" width="256" height="256">
-<g transform="matrix(1.70139 0 0 1.70139 37.0556 86.8611)">
-  <g fill="rgb(255, 176, 32)" stroke="none">
-    <rect x="32" y="86" width="10" height="28" rx="5"/>
-    <rect x="47" y="74" width="10" height="52" rx="5"/>
-    <rect x="62" y="82" width="10" height="36" rx="5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="9.5 9.5 237 237" width="256" height="256">
+  <defs>
+    <linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="14" y1="200" x2="242" y2="56">
+      <stop offset="0" stop-color="#FFC400"/>
+      <stop offset=".5" stop-color="#FF7A00"/>
+      <stop offset="1" stop-color="#E8262D"/>
+    </linearGradient>
+    <linearGradient id="w1" gradientUnits="userSpaceOnUse" x1="38" y1="50" x2="122" y2="112">
+      <stop offset="0" stop-color="#FFD000"/>
+      <stop offset="1" stop-color="#FF9500"/>
+    </linearGradient>
+    <linearGradient id="w2" gradientUnits="userSpaceOnUse" x1="38" y1="112" x2="122" y2="112">
+      <stop offset="0" stop-color="#FF9A00"/>
+      <stop offset="1" stop-color="#FF5A1F"/>
+    </linearGradient>
+    <linearGradient id="w3" gradientUnits="userSpaceOnUse" x1="38" y1="174" x2="122" y2="112">
+      <stop offset="0" stop-color="#FF4B2E"/>
+      <stop offset="1" stop-color="#D4151F"/>
+    </linearGradient>
+    <linearGradient id="wv" gradientUnits="userSpaceOnUse" x1="122" y1="112" x2="220" y2="112">
+      <stop offset="0" stop-color="#FF7A00"/>
+      <stop offset="1" stop-color="#E8262D"/>
+    </linearGradient>
+  </defs>
+  <circle cx="128" cy="128" r="109.5" fill="none" stroke="url(#ring)" stroke-width="15"/>
+  <g transform="translate(128 128) scale(.9) translate(-128.5 -112)">
+    <path d="M62 62 C92 62 92 112 122 112" fill="none" stroke="url(#w1)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M62 112 H122" fill="none" stroke="url(#w2)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M62 162 C92 162 92 112 122 112" fill="none" stroke="url(#w3)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M122 112 C130 80 146 80 154 112 S178 144 186 112 H194" fill="none" stroke="url(#wv)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="50" cy="62" r="14" fill="url(#w1)"/>
+    <circle cx="50" cy="112" r="14" fill="url(#w2)"/>
+    <circle cx="50" cy="162" r="14" fill="url(#w3)"/>
+    <circle cx="122" cy="112" r="10" fill="#FF7A00"/>
+    <circle cx="206" cy="112" r="12" fill="none" stroke="url(#wv)" stroke-width="6.5"/>
   </g>
-  <g fill="none" stroke="rgb(255, 31, 142)" stroke-width="7.5px" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M82 100 C102 100 104 46 128 46 H148"/>
-    <path d="M82 100 H148"/>
-    <path d="M82 100 C102 100 104 154 128 154 H148"/>
-    <circle cx="160" cy="46" r="12"/>
-    <circle cx="160" cy="100" r="12"/>
-    <circle cx="160" cy="154" r="12"/>
-  </g>
-</g>
 </svg>
