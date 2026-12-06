@@ -3,7 +3,7 @@
 
 Usage:
     python scripts/build.py            # Build standalone Phonoodle executable & portable zip
-    python scripts/build.py --publish  # Build and upload to GitHub Release v2
+    python scripts/build.py --publish  # Build and upload to GitHub Release v1
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def build_app() -> Path:
     app_dir = target_dist / "Phonoodle"
     clean_duplicate_dlls(app_dir)
 
-    zip_out = target_dist / "Phonoodle-v2-windows-x64.zip"
+    zip_out = target_dist / "Phonoodle-v1-windows-x64.zip"
     create_zip(app_dir, zip_out)
 
     print(f"[COMPLETE] Phonoodle executable ready at: {app_dir / 'Phonoodle.exe'}")
@@ -91,14 +91,14 @@ def build_app() -> Path:
 
 def publish_release() -> None:
     build_app()
-    print("\n[PUBLISH] Publishing distribution to GitHub Release v2...")
+    print("\n[PUBLISH] Publishing distribution to GitHub Release v1...")
     pub_script = ROOT / "scripts" / "publish_release.py"
     run_cmd([sys.executable, str(pub_script)])
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Phonoodle Build Orchestrator")
-    parser.add_argument("--publish", action="store_true", help="Build and upload to GitHub Release v2")
+    parser.add_argument("--publish", action="store_true", help="Build and upload to GitHub Release v1")
     args = parser.parse_args()
 
     if args.publish:

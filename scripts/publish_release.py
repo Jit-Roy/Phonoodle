@@ -31,8 +31,8 @@ def main():
         sys.exit(1)
 
     repo = "Jit-Roy/Phonoryx"
-    tag = "v2"
-    zip_path = os.path.abspath(r"dist\Phonoodle-v2-windows-x64.zip")
+    tag = "v1"
+    zip_path = os.path.abspath(r"dist\Phonoodle-v1-windows-x64.zip")
     if not os.path.exists(zip_path):
         print(f"ERROR: {zip_path} not found.")
         sys.exit(1)
@@ -61,15 +61,14 @@ def main():
             sys.exit(1)
 
     release_body = (
-        "## Phonoodle v2\n\n"
-        "Lightweight, real-time, ultra-low latency audio graph routing and sound management engine for Windows.\n\n"
-        "### What's New in v2\n"
+        "## Phonoodle v1\n\n"
+        "Lightweight, real-time, ultra-low latency audio graph routing and sound management studio for Windows.\n\n"
+        "### Features & Highlights\n"
+        "- **Node-Based WASAPI Routing**: Capture system/microphones, per-application audio (`APP_CAPTURE`), and virtual endpoints with independent volume, gain, EQ, mute, splitters, mixers, and WAV recording.\n"
         "- **Audio Player Node**: Real-time switch-triggered audio playback supporting MP3, WAV, FLAC, and OGG with seamless repeat looping.\n"
-        "- **ComfyUI-Style Canvas Copy & Paste**: Full `Ctrl+C` and `Ctrl+V` workflow on canvas with mouse-relative placement and wire reconstruction.\n"
-        "- **Intelligent Text-Editing Focus**: Isolated text shortcut handling preventing accidental node selection or deletion while typing.\n"
-        "- **Optimized Real-time Engine**: High-capacity source ring buffers (524,288 frames) inside the native C++ WASAPI core for smooth, stutter-free streaming.\n"
-        "- **Fast Startup & Lean Core**: Direct WASAPI format lookup, deferred UI/process initialization, lazy tab engines, and removed unused Qt/AI/TTS overhead.\n"
-        "- **Lightweight Distribution**: Pure standalone bundle (~35.8 MB) with zero external dependencies."
+        "- **ComfyUI-Style Canvas**: Full `Ctrl+C` / `Ctrl+V` copy & paste, multi-tab independent native engines, and isolated text-editing focus.\n"
+        "- **Fast Startup & Lean Native Core**: Direct WASAPI format lookup, deferred UI/process initialization, lazy tab engines, and high-capacity ring buffers (524,288 frames).\n"
+        "- **Lightweight Distribution**: Standalone Windows bundle (~35.8 MB) with zero external dependencies."
     )
 
     if not release:
@@ -77,7 +76,7 @@ def main():
         body = {
             "tag_name": tag,
             "target_commitish": "main",
-            "name": "Phonoodle v2",
+            "name": "Phonoodle v1",
             "body": release_body,
             "draft": False,
             "prerelease": False
@@ -95,7 +94,7 @@ def main():
     else:
         # Update release description
         patch_url = f"https://api.github.com/repos/{repo}/releases/{release['id']}"
-        body = {"body": release_body, "name": "Phonoodle v2"}
+        body = {"body": release_body, "name": "Phonoodle v1"}
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(patch_url, data=data, headers={**headers, "Content-Type": "application/json"}, method="PATCH")
         try:
@@ -114,7 +113,7 @@ def main():
     except Exception as e:
         print(f"Could not list assets: {e}")
 
-    asset_name = "Phonoodle-v2-windows-x64.zip"
+    asset_name = "Phonoodle-v1-windows-x64.zip"
     for a in existing_assets:
         if a["name"] == asset_name:
             print(f"Deleting existing asset {asset_name} (ID: {a['id']})...")
