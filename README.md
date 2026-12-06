@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/badge/Engine-C%2B%2B20%20WASAPI-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++20 WASAPI" />
     <img src="https://img.shields.io/badge/Build-PyInstaller-1B1F27?style=for-the-badge" alt="PyInstaller" />
     <img src="https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge" alt="MIT License" />
-    <a href="https://github.com/Jit-Roy/Phonoryx/releases/tag/v1"><img src="https://img.shields.io/badge/Release-v1-7719AA?style=for-the-badge&logo=github&logoColor=white" alt="Release v1" /></a>
+    <a href="https://github.com/Jit-Roy/Phonoodle/releases/tag/v1"><img src="https://img.shields.io/badge/Release-v1-7719AA?style=for-the-badge&logo=github&logoColor=white" alt="Release v1" /></a>
   </p>
 
   <br />
@@ -28,8 +28,8 @@
 
 Ready-to-run portable standalone build for Windows (no Python or development environment setup required):
 
-- 📦 **Latest Release:** [**Phonoodle v1**](https://github.com/Jit-Roy/Phonoryx/releases/tag/v1)
-- 💾 **Direct Download:** [**Phonoodle-v1-windows-x64.zip**](https://github.com/Jit-Roy/Phonoryx/releases/download/v1/Phonoodle-v1-windows-x64.zip) (~35.8 MB)
+- 📦 **Latest Release:** [**Phonoodle v1**](https://github.com/Jit-Roy/Phonoodle/releases/tag/v1)
+- 💾 **Direct Download:** [**Phonoodle-v1-windows-x64.zip**](https://github.com/Jit-Roy/Phonoodle/releases/download/v1/Phonoodle-v1-windows-x64.zip) (~35.8 MB)
 
 Simply extract the zip archive and run `Phonoodle.exe`.
 

@@ -30,7 +30,7 @@ def main():
         print("ERROR: Could not retrieve GitHub token.")
         sys.exit(1)
 
-    repo = "Jit-Roy/Phonoryx"
+    repo = "Jit-Roy/Phonoodle"
     tag = "v1"
     zip_path = os.path.abspath(r"dist\Phonoodle-v1-windows-x64.zip")
     if not os.path.exists(zip_path):
