@@ -2202,6 +2202,94 @@ def test_audio_player_file_loading_and_streaming(tmp_path: Path):
         engine.close()
 
 
+def test_audio_player_backpressure_no_dropped_frames(qapp):
+    import threading
+    import time
+    from types import SimpleNamespace
+    import numpy as np
+    from phonoodle.player_service import AudioPlayerWorker, resample_audio
+
+    class FakeBoundedEngine:
+        def __init__(self, cap: int = 4800) -> None:
+            self.cap = cap
+            self.lock = threading.Lock()
+            self.buf: list[np.ndarray] = []
+            self.queued = 0
+            self.received: list[np.ndarray] = []
+            self.blocks = 0
+
+        def clear_source_audio(self, node_id: int) -> bool:
+            with self.lock:
+                self.buf.clear()
+                self.queued = 0
+            return True
+
+        def push_source_audio(self, node_id: int, stereo_data: np.ndarray) -> int:
+            with self.lock:
+                free = max(0, self.cap - self.queued)
+                take = min(len(stereo_data), free)
+                if take > 0:
+                    chunk = np.array(stereo_data[:take], dtype=np.float32)
+                    self.buf.append(chunk)
+                    self.received.append(chunk)
+                    self.queued += take
+                return take
+
+        def consume_tick(self, frames: int = 480) -> None:
+            with self.lock:
+                rem = frames
+                while rem > 0 and self.buf:
+                    head = self.buf[0]
+                    if len(head) <= rem:
+                        rem -= len(head)
+                        self.queued -= len(head)
+                        self.buf.pop(0)
+                    else:
+                        self.buf[0] = head[rem:]
+                        self.queued -= rem
+                        rem = 0
+                self.blocks += 1
+
+        def get_engine_stats(self):
+            with self.lock:
+                return SimpleNamespace(running=True, processed_blocks=self.blocks, block_frames=480)
+
+    total = 20000
+    ramp = np.arange(total, dtype=np.float32)
+    audio = np.column_stack((ramp, -ramp)).astype(np.float32)
+
+    fake_eng = FakeBoundedEngine(cap=4800)
+    worker = AudioPlayerWorker(engine=fake_eng, node_id=1, audio_data=audio, sample_rate=48000, loop=False)
+    finished = []
+    worker.playback_finished.connect(lambda nid: finished.append(nid))
+    worker.start()
+
+    # Drive engine consumer ticks until worker finishes
+    deadline = time.monotonic() + 5.0
+    while worker.isRunning() and time.monotonic() < deadline:
+        fake_eng.consume_tick(480)
+        qapp.processEvents()
+        time.sleep(0.005)
+
+    worker.wait(500)
+    qapp.processEvents()
+    assert not worker.isRunning()
+    assert finished == [1]
+
+    out = np.concatenate(fake_eng.received, axis=0)
+    assert len(out) == total
+    assert np.array_equal(out[:, 0], ramp)
+    assert np.array_equal(out[:, 1], -ramp)
+
+    # Also verify pure-NumPy resampling upsample/downsample integrity
+    sr_in = 96000
+    t_in = np.arange(sr_in // 10, dtype=np.float64) / sr_in
+    sig_96k = np.column_stack((np.sin(2 * np.pi * 440.0 * t_in), np.cos(2 * np.pi * 440.0 * t_in))).astype(np.float32)
+    res_48k = resample_audio(sig_96k, 96000, 48000)
+    assert res_48k.shape == (4800, 2)
+    assert np.all(np.isfinite(res_48k))
+
+
 def test_comfyui_ctrl_c_copy_and_ctrl_v_paste(qapp, tmp_path: Path):
     import json
     from phonoodle.models.graph_model import ProjectModel, NodeType

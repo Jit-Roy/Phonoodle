@@ -121,6 +121,14 @@ public:
         write_idx_.store(0, std::memory_order_release);
     }
 
+    void set_clearing(bool clearing) noexcept {
+        clearing_.store(clearing, std::memory_order_release);
+    }
+
+    bool is_clearing() const noexcept {
+        return clearing_.load(std::memory_order_acquire);
+    }
+
     uint32_t underruns() const noexcept { return underruns_.load(std::memory_order_relaxed); }
     uint32_t overruns() const noexcept { return overruns_.load(std::memory_order_relaxed); }
 
@@ -130,6 +138,7 @@ private:
     std::vector<float> data_;
     alignas(64) std::atomic<size_t> read_idx_{0};
     alignas(64) std::atomic<size_t> write_idx_{0};
+    std::atomic<bool> clearing_{false};
     std::atomic<uint32_t> underruns_{0};
     std::atomic<uint32_t> overruns_{0};
 };

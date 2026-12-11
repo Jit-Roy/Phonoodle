@@ -65,6 +65,7 @@ struct CompiledGraphSnapshot {
     std::vector<CompiledNode> topo_nodes;
     std::vector<std::vector<float>> edge_buffers;
     std::vector<float> scratch_mix;
+    std::shared_ptr<WasapiEndpointWorker> master_endpoint;
     uint32_t connection_count{0};
 };
 

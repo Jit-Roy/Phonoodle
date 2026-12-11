@@ -471,8 +471,9 @@ bool WasapiEndpointWorker::run_render_session() {
         return true;
     }
 
-    // 20 ms shared-mode buffer for low latency (tuned down from 40 ms)
-    constexpr REFERENCE_TIME kRenderBufferDuration = 200000;
+    // 30 ms shared-mode buffer prevents driver starvation on 10.67 ms / 512-frame
+    // Realtek endpoints and Bluetooth A2DP headphones while keeping latency low.
+    constexpr REFERENCE_TIME kRenderBufferDuration = 300000;
     hr = client->Initialize(
         AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, kRenderBufferDuration, 0, mix_wfx, nullptr);
     if (FAILED(hr)) {
@@ -511,20 +512,6 @@ bool WasapiEndpointWorker::run_render_session() {
     std::vector<float> pull_buf(buf_cap * 2, 0.0f);
     std::vector<float> resampled_buf(buf_cap * 2, 0.0f);
 
-    // Tuned low-latency render targets: 10ms prebuffer, 10ms target, 4ms deadband (down from 30ms/20ms)
-    const size_t prebuffer = std::max<size_t>(
-        buffer_frames / 2,
-        (static_cast<size_t>(engine_sample_rate_) * 10) / 1000);
-    const size_t max_backlog = std::max<size_t>(
-        prebuffer * 6,
-        (static_cast<size_t>(engine_sample_rate_) * 60) / 1000);
-    const size_t target = std::max<size_t>(
-        buffer_frames / 2,
-        (static_cast<size_t>(engine_sample_rate_) * 10) / 1000);
-    const size_t deadband = std::max<size_t>(
-        144,
-        (static_cast<size_t>(engine_sample_rate_) * 4) / 1000);
-
     REFERENCE_TIME def_period = 0, min_period = 0;
     client->GetDevicePeriod(&def_period, &min_period);
     const uint32_t period_us = (def_period > 0)
@@ -532,6 +519,29 @@ bool WasapiEndpointWorker::run_render_session() {
         : static_cast<uint32_t>((static_cast<uint64_t>(buffer_frames) * 1000000ULL) / (dst_rate > 0 ? dst_rate : 48000));
     device_period_us_.store(std::max<uint32_t>(5000, period_us), std::memory_order_release);
     device_sample_rate_.store(dst_rate, std::memory_order_release);
+
+    const double rate_scale = static_cast<double>(engine_sample_rate_) /
+                              static_cast<double>(dst_rate > 0 ? dst_rate : engine_sample_rate_);
+    const size_t buf_engine_frames = static_cast<size_t>(std::ceil(static_cast<double>(buffer_frames) * rate_scale));
+    const size_t period_engine_frames = static_cast<size_t>(std::ceil(
+        (static_cast<double>(period_us) * static_cast<double>(engine_sample_rate_)) / 1e6));
+
+    // Size render ring prebuffer to absorb at least a full WASAPI buffer / 20 ms without starving
+    // on non-10 ms device periods (e.g. 512 frames @ 48 kHz = 10.67 ms) or sample-rate conversions.
+    const size_t prebuffer = std::max<size_t>(
+        buf_engine_frames,
+        (static_cast<size_t>(engine_sample_rate_) * 20) / 1000);
+    const size_t max_backlog = std::max<size_t>(
+        prebuffer * 4,
+        (static_cast<size_t>(engine_sample_rate_) * 160) / 1000);
+    const size_t target = prebuffer;
+    const size_t deadband = std::max<size_t>(
+        192,
+        (static_cast<size_t>(engine_sample_rate_) * 5) / 1000);
+    const size_t master_target = std::min<size_t>(
+        max_backlog / 2,
+        prebuffer + std::max<size_t>(period_engine_frames, (static_cast<size_t>(engine_sample_rate_) * 10) / 1000));
+    render_target_frames_.store(master_target, std::memory_order_release);
 
     BufferDriftController drift_ctrl(target, deadband);
 
@@ -551,6 +561,11 @@ bool WasapiEndpointWorker::run_render_session() {
     }
     connected_.store(true, std::memory_order_release);
 
+    // Wake slaved RT loop immediately so it begins filling the render ring without waiting for watchdog
+    if (is_master_clock_.load(std::memory_order_relaxed) && master_tick_event_) {
+        SetEvent(master_tick_event_);
+    }
+
     HANDLE handles[2] = {stop_event_, sample_event};
     bool invalidated = false;
     bool primed = false;
@@ -560,10 +575,11 @@ bool WasapiEndpointWorker::run_render_session() {
         DWORD w = WaitForMultipleObjects(2, handles, FALSE, 100);
         if (w == WAIT_OBJECT_0) break;
 
-        // Slaved Primary Output Clocking: signal graph tick when master DAC requests next block
-        if (is_master_clock_.load(std::memory_order_relaxed) && master_tick_event_) {
-            SetEvent(master_tick_event_);
-        }
+        auto signal_master_tick = [&]() noexcept {
+            if (is_master_clock_.load(std::memory_order_relaxed) && master_tick_event_) {
+                SetEvent(master_tick_event_);
+            }
+        };
 
         UINT32 padding = 0;
         hr = client->GetCurrentPadding(&padding);
@@ -571,10 +587,16 @@ bool WasapiEndpointWorker::run_render_session() {
             invalidated = true;
             break;
         }
-        if (FAILED(hr) || padding >= buffer_frames) continue;
+        if (FAILED(hr) || padding >= buffer_frames) {
+            signal_master_tick();
+            continue;
+        }
 
         const UINT32 frames_to_write = buffer_frames - padding;
-        if (frames_to_write == 0) continue;
+        if (frames_to_write == 0) {
+            signal_master_tick();
+            continue;
+        }
 
         BYTE* out_data = nullptr;
         hr = render->GetBuffer(frames_to_write, &out_data);
@@ -582,19 +604,24 @@ bool WasapiEndpointWorker::run_render_session() {
             invalidated = true;
             break;
         }
-        if (FAILED(hr) || !out_data) continue;
+        if (FAILED(hr) || !out_data) {
+            signal_master_tick();
+            continue;
+        }
 
         size_t avail = ring_.available_read();
         if (!primed) {
-            const size_t start_threshold = std::max<size_t>(prebuffer, static_cast<size_t>(frames_to_write) + 32);
+            resampler_.reset();
+            const size_t min_needed = resampler_.frames_needed_for_exact_out(frames_to_write, 1.0);
+            const size_t start_threshold = std::max<size_t>(prebuffer, min_needed + 64);
             if (avail < start_threshold) {
                 render->ReleaseBuffer(frames_to_write, AUDCLNT_BUFFERFLAGS_SILENT);
+                signal_master_tick();
                 continue;
             }
             if (avail > max_backlog) {
                 ring_.skip(avail - prebuffer);
             }
-            resampler_.reset();
             primed = true;
             fade_in = true;
             avail = ring_.available_read();
@@ -647,6 +674,7 @@ bool WasapiEndpointWorker::run_render_session() {
                 resampler_.reset();
                 render->ReleaseBuffer(frames_to_write, AUDCLNT_BUFFERFLAGS_SILENT);
             }
+            signal_master_tick();
             continue;
         }
 
@@ -671,6 +699,9 @@ bool WasapiEndpointWorker::run_render_session() {
         StereoConverterResampler::convert_stereo_float_to_raw(
             resampled_buf.data(), frames_to_write, dst_channels, bits, is_float, out_data);
         render->ReleaseBuffer(frames_to_write, 0);
+
+        // Signal slaved RT loop after consuming from ring_ so it tops the ring back up cleanly
+        signal_master_tick();
     }
 
     if (invalidated && logs_) {

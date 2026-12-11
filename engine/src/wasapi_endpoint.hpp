@@ -60,6 +60,9 @@ public:
     uint32_t device_sample_rate() const noexcept {
         return device_sample_rate_.load(std::memory_order_relaxed);
     }
+    size_t render_target_frames() const noexcept {
+        return render_target_frames_.load(std::memory_order_acquire);
+    }
 
 private:
     void thread_main();
@@ -81,6 +84,7 @@ private:
     std::atomic<bool> is_master_clock_{false};
     std::atomic<uint32_t> device_period_us_{10000};
     std::atomic<uint32_t> device_sample_rate_{48000};
+    std::atomic<size_t> render_target_frames_{960};
     std::atomic<bool> running_{false};
     std::atomic<bool> connected_{false};
     bool rt_capture_primed_{false};

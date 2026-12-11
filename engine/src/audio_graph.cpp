@@ -433,6 +433,8 @@ bool AudioEngine::apply_graph_json(const char* json_text, std::string& err_out) 
         master_clock_active_.store(false, std::memory_order_release);
     }
 
+    next_snap->master_endpoint = elected_master_endpoint;
+
     // Lock-free atomic snapshot swap
     auto* prev = active_snapshot_.exchange(next_snap.release(), std::memory_order_seq_cst);
     if (prev) {
@@ -545,7 +547,7 @@ void AudioEngine::process_single_block(CompiledGraphSnapshot* snap) {
         std::memset(work, 0, frames * 2 * sizeof(float));
 
         if (is_source_node(node.type)) {
-            if (node.test_in_ring && node.test_in_ring->available_read() > 0) {
+            if (node.test_in_ring && !node.test_in_ring->is_clearing() && node.test_in_ring->available_read() > 0) {
                 node.test_in_ring->read(work, frames);
             } else if (node.endpoint) {
                 node.endpoint->read_capture_block(work, frames);
@@ -678,34 +680,66 @@ void AudioEngine::rt_loop() {
     while (running_.load(std::memory_order_acquire)) {
         const bool slaved = master_clock_active_.load(std::memory_order_acquire) && (master_tick_event_ != nullptr);
         if (slaved) {
+            DWORD timeout_ms = master_watchdog_timeout_ms_.load(std::memory_order_relaxed);
+            {
+                rt_in_flight_.fetch_add(1, std::memory_order_seq_cst);
+                auto* snap_meta = active_snapshot_.load(std::memory_order_seq_cst);
+                if (snap_meta && snap_meta->master_endpoint) {
+                    const uint32_t live_p_us = snap_meta->master_endpoint->device_period_us();
+                    if (live_p_us > 0) {
+                        master_period_us_.store(live_p_us, std::memory_order_relaxed);
+                        timeout_ms = std::max<DWORD>(100, static_cast<DWORD>((static_cast<double>(live_p_us) * 3.5) / 1000.0));
+                        master_watchdog_timeout_ms_.store(timeout_ms, std::memory_order_relaxed);
+                    }
+                }
+                rt_in_flight_.fetch_sub(1, std::memory_order_seq_cst);
+            }
+
             HANDLE slaved_waits[2] = {stop_event_, master_tick_event_};
-            const DWORD timeout_ms = master_watchdog_timeout_ms_.load(std::memory_order_relaxed);
             // Slaved to primary DAC render event; adaptive watchdog timeout prevents false trigger on Bluetooth/USB
             const DWORD w = WaitForMultipleObjects(2, slaved_waits, FALSE, timeout_ms);
             if (w == WAIT_OBJECT_0) break;
 
-            // Cadence matching: determine how many engine blocks correspond to the master device period
-            const uint32_t p_us = master_period_us_.load(std::memory_order_relaxed);
-            const size_t blocks_needed = (w == WAIT_TIMEOUT)
-                ? 1
-                : std::max<size_t>(1, static_cast<size_t>(std::round(static_cast<double>(p_us) / block_us)));
-
-            for (size_t b = 0; b < blocks_needed; ++b) {
-                if (!running_.load(std::memory_order_acquire)) break;
-                const auto t0 = std::chrono::steady_clock::now();
-                rt_in_flight_.fetch_add(1, std::memory_order_seq_cst);
-                auto* snap = active_snapshot_.load(std::memory_order_seq_cst);
-                if (snap) {
-                    process_single_block(snap);
+            rt_in_flight_.fetch_add(1, std::memory_order_seq_cst);
+            auto* snap = active_snapshot_.load(std::memory_order_seq_cst);
+            if (snap) {
+                auto master_ep = snap->master_endpoint;
+                const bool ep_connected = master_ep && master_ep->is_connected();
+                if (w == WAIT_TIMEOUT || !ep_connected) {
+                    const bool ring_full = ep_connected &&
+                        (master_ep->ring().available_read() >= master_ep->render_target_frames() + block_frames_);
+                    if (!ring_full) {
+                        const auto t0 = std::chrono::steady_clock::now();
+                        process_single_block(snap);
+                        const auto t1 = std::chrono::steady_clock::now();
+                        const double elapsed_us = std::chrono::duration<double, std::micro>(t1 - t0).count();
+                        const float load = static_cast<float>(std::clamp((elapsed_us / block_us) * 100.0, 0.0, 100.0));
+                        cpu_load_percent_.store(load, std::memory_order_relaxed);
+                        processed_blocks_.fetch_add(1, std::memory_order_relaxed);
+                    }
+                } else {
+                    // Demand-driven cadence: generate enough engine blocks to keep the master DAC ring
+                    // at its target fill, eliminating deficits on non-10ms periods (e.g. 512 frames = 10.67ms)
+                    // and arbitrary device sample rates (e.g. 44.1 kHz / 96 kHz).
+                    const size_t target_fill = master_ep->render_target_frames();
+                    constexpr size_t kMaxBlocksPerTick = 8;
+                    size_t blocks_run = 0;
+                    while (running_.load(std::memory_order_acquire) && blocks_run < kMaxBlocksPerTick) {
+                        if (master_ep->ring().available_read() >= target_fill) {
+                            break;
+                        }
+                        const auto t0 = std::chrono::steady_clock::now();
+                        process_single_block(snap);
+                        const auto t1 = std::chrono::steady_clock::now();
+                        const double elapsed_us = std::chrono::duration<double, std::micro>(t1 - t0).count();
+                        const float load = static_cast<float>(std::clamp((elapsed_us / block_us) * 100.0, 0.0, 100.0));
+                        cpu_load_percent_.store(load, std::memory_order_relaxed);
+                        processed_blocks_.fetch_add(1, std::memory_order_relaxed);
+                        ++blocks_run;
+                    }
                 }
-                rt_in_flight_.fetch_sub(1, std::memory_order_seq_cst);
-                const auto t1 = std::chrono::steady_clock::now();
-
-                const double elapsed_us = std::chrono::duration<double, std::micro>(t1 - t0).count();
-                const float load = static_cast<float>(std::clamp((elapsed_us / block_us) * 100.0, 0.0, 100.0));
-                cpu_load_percent_.store(load, std::memory_order_relaxed);
-                processed_blocks_.fetch_add(1, std::memory_order_relaxed);
             }
+            rt_in_flight_.fetch_sub(1, std::memory_order_seq_cst);
             next_tick = std::chrono::steady_clock::now();
             continue;
         } else {
@@ -787,7 +821,12 @@ bool AudioEngine::clear_source_audio(uint64_t node_id) {
         }
     }
     if (!ring) return false;
+    ring->set_clearing(true);
+    while (rt_in_flight_.load(std::memory_order_seq_cst) != 0) {
+        Sleep(1);
+    }
     ring->reset();
+    ring->set_clearing(false);
     return true;
 }
 

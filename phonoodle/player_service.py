@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
@@ -14,8 +15,36 @@ except ImportError:
 logger = logging.getLogger("phonoodle.player_service")
 
 
+def _resample_channel_cubic(x: np.ndarray, pos: np.ndarray) -> np.ndarray:
+    """Vectorized Catmull-Rom cubic interpolation for 1D float32 audio."""
+    n = len(x)
+    if n == 0:
+        return np.zeros(len(pos), dtype=np.float32)
+    if n == 1:
+        return np.full(len(pos), float(x[0]), dtype=np.float32)
+    idx = np.floor(pos).astype(np.int64)
+    t = (pos - idx).astype(np.float32)
+    i0 = np.clip(idx - 1, 0, n - 1)
+    i1 = np.clip(idx, 0, n - 1)
+    i2 = np.clip(idx + 1, 0, n - 1)
+    i3 = np.clip(idx + 2, 0, n - 1)
+    y0 = x[i0]
+    y1 = x[i1]
+    y2 = x[i2]
+    y3 = x[i3]
+    t2 = t * t
+    t3 = t2 * t
+    out = 0.5 * (
+        (2.0 * y1)
+        + (-y0 + y2) * t
+        + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * t2
+        + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * t3
+    )
+    return out.astype(np.float32)
+
+
 def resample_audio(audio: np.ndarray, orig_sr: int, target_sr: int = 48000) -> np.ndarray:
-    """Resample (N, channels) audio array from orig_sr to target_sr using polyphase filtering or interpolation."""
+    """Resample (N, channels) audio array from orig_sr to target_sr using polyphase filtering or cubic interpolation."""
     if orig_sr == target_sr or len(audio) == 0:
         return audio
 
@@ -32,18 +61,29 @@ def resample_audio(audio: np.ndarray, orig_sr: int, target_sr: int = 48000) -> n
     except Exception:
         pass
 
-    # High quality linear interpolation fallback
-    num_target_samples = int(round(len(audio) * float(target_sr) / float(orig_sr)))
-    orig_indices = np.linspace(0.0, float(len(audio) - 1), len(audio))
-    target_indices = np.linspace(0.0, float(len(audio) - 1), num_target_samples)
+    num_target_samples = max(1, int(round(len(audio) * float(target_sr) / float(orig_sr))))
+    pos = np.arange(num_target_samples, dtype=np.float64) * (float(orig_sr) / float(target_sr))
+    pos = np.clip(pos, 0.0, float(max(0, len(audio) - 1)))
+
+    # Apply anti-aliasing Blackman-windowed sinc lowpass when downsampling
+    fir: Optional[np.ndarray] = None
+    if orig_sr > target_sr * 1.05 and len(audio) >= 31:
+        cutoff = 0.45 * float(target_sr) / float(orig_sr)
+        taps = 31
+        k = np.arange(taps, dtype=np.float64) - (taps - 1) / 2.0
+        h = np.sinc(2.0 * cutoff * k) * np.blackman(taps)
+        fir = (h / np.sum(h)).astype(np.float32)
+
+    def _proc_ch(ch: np.ndarray) -> np.ndarray:
+        src = ch.astype(np.float32, copy=False)
+        if fir is not None:
+            src = np.convolve(src, fir, mode="same").astype(np.float32)
+        return _resample_channel_cubic(src, pos)
 
     if audio.ndim == 1:
-        return np.interp(target_indices, orig_indices, audio).astype(np.float32)
+        return _proc_ch(audio)
 
-    channels = [
-        np.interp(target_indices, orig_indices, audio[:, c]).astype(np.float32)
-        for c in range(audio.shape[1])
-    ]
+    channels = [_proc_ch(audio[:, c]) for c in range(audio.shape[1])]
     return np.column_stack(channels)
 
 
@@ -127,6 +167,16 @@ class AudioPlayerWorker(QThread):
     def set_loop(self, loop: bool) -> None:
         self.loop = bool(loop)
 
+    def _read_engine_clock(self) -> Tuple[bool, Optional[int], int]:
+        try:
+            stats = self.engine.get_engine_stats()
+            if stats is not None and hasattr(stats, "processed_blocks"):
+                bf = int(getattr(stats, "block_frames", 480) or 480)
+                return bool(getattr(stats, "running", True)), int(stats.processed_blocks), max(1, bf)
+        except Exception:
+            pass
+        return True, None, 480
+
     def run(self) -> None:
         try:
             total_frames = len(self.audio_data)
@@ -139,27 +189,71 @@ class AudioPlayerWorker(QThread):
             # Clear any previously queued audio in the engine
             self.engine.clear_source_audio(self.node_id)
 
-            chunk_size = 4800  # 100 ms chunks @ 48 kHz
+            chunk_size = 2400  # 50 ms chunks @ 48 kHz
+            target_buffer_frames = max(4800, int(round(0.30 * self.sample_rate)))
             idx = 0
+            queued_est = 0
+
+            _, last_blocks, block_frames = self._read_engine_clock()
+            last_clock_advance_t = time.monotonic()
+            last_wall_t = last_clock_advance_t
+            prefilled_while_stopped = False
 
             while not self._cancelled:
-                end = min(idx + chunk_size, total_frames)
-                chunk = self.audio_data[idx:end]
-                if len(chunk) > 0:
-                    self.engine.push_source_audio(self.node_id, chunk)
+                running, cur_blocks, block_frames = self._read_engine_clock()
 
-                progress = float(end) / float(total_frames) if total_frames > 0 else 1.0
-                self.playback_progress.emit(self.node_id, progress)
+                if cur_blocks is not None and last_blocks is not None:
+                    delta_blocks = max(0, cur_blocks - last_blocks)
+                    last_blocks = cur_blocks
+                    if delta_blocks > 0:
+                        last_clock_advance_t = time.monotonic()
+                        queued_est = max(0, queued_est - delta_blocks * block_frames)
+                else:
+                    now = time.monotonic()
+                    dt = max(0.0, now - last_wall_t)
+                    last_wall_t = now
+                    queued_est = max(0, queued_est - int(dt * self.sample_rate))
 
-                idx = end
-                if idx >= total_frames:
-                    if self.loop and not self._cancelled:
-                        idx = 0
-                    else:
-                        break
+                can_push = running or (not prefilled_while_stopped)
+                if can_push:
+                    while not self._cancelled and queued_est < target_buffer_frames:
+                        if idx >= total_frames:
+                            if self.loop:
+                                idx = 0
+                            else:
+                                break
+                        space = target_buffer_frames - queued_est
+                        want = min(chunk_size, total_frames - idx, max(480, space))
+                        chunk = self.audio_data[idx : idx + want]
+                        if len(chunk) == 0:
+                            break
+                        written = int(self.engine.push_source_audio(self.node_id, chunk))
+                        if written <= 0:
+                            # Ring buffer full or source node not ready; retry next tick without dropping frames
+                            break
+                        idx += written
+                        queued_est += written
+                    if not running and queued_est > 0:
+                        prefilled_while_stopped = True
 
-                # Sleep 70 ms while 100 ms of audio plays to keep the ring buffer populated
-                self.msleep(70)
+                if self.loop:
+                    heard_idx = (idx - queued_est) % total_frames
+                    progress = float(heard_idx) / float(total_frames)
+                    self.playback_progress.emit(self.node_id, progress)
+                else:
+                    heard_idx = min(total_frames, max(0, idx - queued_est))
+                    progress = float(heard_idx) / float(total_frames)
+                    self.playback_progress.emit(self.node_id, progress)
+
+                    if idx >= total_frames:
+                        if not running or queued_est <= 0:
+                            self.playback_progress.emit(self.node_id, 1.0)
+                            break
+                        if cur_blocks is not None and (time.monotonic() - last_clock_advance_t) > 2.0:
+                            self.playback_progress.emit(self.node_id, 1.0)
+                            break
+
+                self.msleep(20)
 
             if self._cancelled:
                 self.playback_stopped.emit(self.node_id)
@@ -251,7 +345,7 @@ class AudioPlayerManager(QObject):
         worker = self._active_workers.pop(node_id, None)
         if worker and worker.isRunning():
             worker.cancel()
-            worker.wait(100)
+            worker.wait(300)
         if engine:
             try:
                 engine.clear_source_audio(node_id)
