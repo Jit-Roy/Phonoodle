@@ -2448,5 +2448,67 @@ def test_svg_icons_and_new_ui_components(qapp):
         assert not pm.isNull()
 
 
+def test_dock_visibility_preserved_when_minimized_and_flushed_on_toggle(qapp, tmp_path: Path):
+    import json
+
+    cache_file = tmp_path / "minimize_dock_cache.json"
+
+    # Session 1: docks start open, window is maximized then minimized and closed while minimized
+    win1 = PhonoodleMainWindow(auto_start=False, cache_path=cache_file, restore_cache=True)
+    win1.showMaximized()
+    qapp.processEvents()
+    win1._finalize_initial_ui()
+    try:
+        assert win1._palette_visible is True
+        assert win1._terminal_visible is True
+        win1.showMinimized()
+        qapp.processEvents()
+        # Minimizing must NOT mark docks hidden or uncheck toggle controls
+        assert win1._palette_visible is True
+        assert win1._terminal_visible is True
+        assert win1.btn_status_palette.isChecked() is True
+        assert win1.btn_status_terminal.isChecked() is True
+        win1._cache_timer.stop()
+        win1.save_workspace_cache()
+    finally:
+        win1.close()
+
+    saved_min = json.loads(cache_file.read_text("utf-8"))["ui"]
+    assert saved_min["palette_visible"] is True
+    assert saved_min["terminal_visible"] is True
+
+    # Session 2: reopen, toggle Node Palette closed -> cache must flush immediately before timer/close
+    win2 = PhonoodleMainWindow(auto_start=False, cache_path=cache_file, restore_cache=True)
+    win2.show()
+    qapp.processEvents()
+    win2._finalize_initial_ui()
+    try:
+        assert win2.left_dock.isVisible() is True
+        assert win2.bottom_dock.isVisible() is True
+        win2.btn_status_palette.click()
+        qapp.processEvents()
+        assert win2._palette_visible is False
+        assert win2.left_dock.isVisible() is False
+        saved_toggle = json.loads(cache_file.read_text("utf-8"))["ui"]
+        assert saved_toggle["palette_visible"] is False
+        assert saved_toggle["terminal_visible"] is True
+    finally:
+        win2.close()
+
+    # Session 3: reopen and confirm Palette stays closed while Terminal stays open
+    win3 = PhonoodleMainWindow(auto_start=False, cache_path=cache_file, restore_cache=True)
+    win3.show()
+    qapp.processEvents()
+    win3._finalize_initial_ui()
+    try:
+        assert win3.left_dock.isVisible() is False
+        assert win3.bottom_dock.isVisible() is True
+        assert win3.btn_status_palette.isChecked() is False
+        assert win3.btn_status_terminal.isChecked() is True
+    finally:
+        win3.close()
+
+
+
 
 

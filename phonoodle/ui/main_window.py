@@ -553,21 +553,38 @@ class PhonoodleMainWindow(QMainWindow):
 
     # ----- Bottom Terminal & Palette Open/Close -----
 
+    def _is_window_minimized(self) -> bool:
+        return bool(self.isMinimized()) or bool(self.windowState() & Qt.WindowState.WindowMinimized)
+
+    def _should_ignore_dock_visibility(self, dock: QDockWidget, visible: bool) -> bool:
+        if self._closing or self._restoring_cache or not self.isVisible() or self._is_window_minimized():
+            return True
+        if not visible and not dock.isHidden():
+            return True
+        return False
+
     def _on_ui_state_changed(self) -> None:
         if self._ui_ready and not self._closing and not self._restoring_cache:
             self.schedule_cache_save()
 
     def _on_palette_dock_visibility(self, visible: bool) -> None:
+        if self._should_ignore_dock_visibility(self.left_dock, visible):
+            return
         self._sync_palette_toggle_state(visible)
-        if not self._closing and not self._restoring_cache:
-            self._palette_visible = bool(visible)
-            self._on_ui_state_changed()
+        self._palette_visible = bool(visible)
+        self._on_ui_state_changed()
 
     def _on_terminal_dock_visibility(self, visible: bool) -> None:
+        if self._should_ignore_dock_visibility(self.bottom_dock, visible):
+            return
         self._sync_terminal_toggle_state(visible)
-        if not self._closing and not self._restoring_cache:
-            self._terminal_visible = bool(visible)
-            self._on_ui_state_changed()
+        self._terminal_visible = bool(visible)
+        self._on_ui_state_changed()
+
+    def _flush_ui_cache_save(self) -> None:
+        if self._ui_ready and not self._closing and not self._restoring_cache and self._persist_cache:
+            self._cache_timer.stop()
+            self.save_workspace_cache()
 
     def set_palette_visible(self, visible: bool) -> None:
         if not self._closing and not self._restoring_cache:
@@ -577,10 +594,10 @@ class PhonoodleMainWindow(QMainWindow):
             self.left_dock.raise_()
             self.resizeDocks([self.left_dock], [self._cached_palette_width], Qt.Orientation.Horizontal)
         self._sync_palette_toggle_state(visible)
-        self._on_ui_state_changed()
+        self._flush_ui_cache_save()
 
     def toggle_palette_panel(self) -> None:
-        self.set_palette_visible(not self.left_dock.isVisible())
+        self.set_palette_visible(not self._palette_visible)
 
     def _sync_palette_toggle_state(self, visible: bool) -> None:
         for ctrl in (self.btn_status_palette, self.act_toggle_palette):
@@ -596,10 +613,10 @@ class PhonoodleMainWindow(QMainWindow):
             self.bottom_dock.raise_()
             self.resizeDocks([self.bottom_dock], [self._cached_terminal_height], Qt.Orientation.Vertical)
         self._sync_terminal_toggle_state(visible)
-        self._on_ui_state_changed()
+        self._flush_ui_cache_save()
 
     def toggle_terminal_panel(self) -> None:
-        self.set_terminal_visible(not self.bottom_dock.isVisible())
+        self.set_terminal_visible(not self._terminal_visible)
 
     def _sync_terminal_toggle_state(self, visible: bool) -> None:
         for ctrl in (self.btn_status_terminal, self.act_toggle_terminal):
@@ -608,14 +625,15 @@ class PhonoodleMainWindow(QMainWindow):
             ctrl.blockSignals(False)
 
     def _collect_ui_state(self) -> Dict[str, Any]:
-        is_max = bool(self.isMaximized())
+        is_min = self._is_window_minimized()
+        is_max = bool(self.isMaximized()) or bool(self.windowState() & Qt.WindowState.WindowMaximized)
         ng = self.normalGeometry()
         geom = (
             ng
-            if (is_max and ng.isValid() and ng.width() >= 200 and ng.height() >= 200)
+            if ((is_max or is_min) and ng.isValid() and ng.width() >= 200 and ng.height() >= 200)
             else self.geometry()
         )
-        if not self._closing:
+        if not self._closing and not is_min and self.isVisible():
             if self._palette_visible and self.left_dock.isVisible() and self.left_dock.width() > 0:
                 self._cached_palette_width = max(200, int(self.left_dock.width()))
             if self._terminal_visible and self.bottom_dock.isVisible() and self.bottom_dock.height() > 0:
@@ -1629,7 +1647,13 @@ class PhonoodleMainWindow(QMainWindow):
                 if gpos is None or not ed.rect().contains(ed.mapFromGlobal(gpos)):
                     if ed.commit_fn is not None:
                         ed.commit_fn()
-        elif etype == QEvent.Type.Resize and self._ui_ready and not self._restoring_cache:
+        elif (
+            etype == QEvent.Type.Resize
+            and self._ui_ready
+            and not self._restoring_cache
+            and not self._is_window_minimized()
+            and self.isVisible()
+        ):
             if obj is self.left_dock and self._palette_visible and self.left_dock.width() > 0:
                 self._cached_palette_width = max(200, int(self.left_dock.width()))
                 self._on_ui_state_changed()
