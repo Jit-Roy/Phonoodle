@@ -2535,6 +2535,9 @@ def test_integrated_titlebar_controls_and_caption_buttons(qapp):
         # Single horizontal row: every titlebar control lies within the 38px titlebar height
         assert win.top_bar.height() <= 40
         assert win.childAt(win.width() - 1, 0) is win.btn_win_close
+        # Boundary pixel clamping at fractional DPI (lx == width) still maps cleanly to btn_win_close
+        assert win._caption_btn_for_local_pos(win.width(), 0) is win.btn_win_close
+        assert win._caption_btn_for_local_pos(win.width() - 1, 0) is win.btn_win_close
         if sys.platform == "win32":
             import ctypes
             from ctypes import wintypes

@@ -306,7 +306,8 @@ QToolButton#WindowCaptionBtn {{
     padding: 0px;
     margin: 0px;
 }}
-QToolButton#WindowCaptionBtn:hover {{
+QToolButton#WindowCaptionBtn:hover,
+QToolButton#WindowCaptionBtn[hovered="true"] {{
     background-color: rgba(255, 255, 255, 0.08);
 }}
 QToolButton#WindowCaptionBtn:pressed {{
@@ -319,7 +320,8 @@ QToolButton#WindowCloseBtn {{
     padding: 0px;
     margin: 0px;
 }}
-QToolButton#WindowCloseBtn:hover {{
+QToolButton#WindowCloseBtn:hover,
+QToolButton#WindowCloseBtn[hovered="true"] {{
     background-color: #E81123;
 }}
 QToolButton#WindowCloseBtn:pressed {{

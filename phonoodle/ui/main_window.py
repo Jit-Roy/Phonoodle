@@ -56,6 +56,9 @@ if sys.platform == "win32":
     _user32 = ctypes.windll.user32
     _WM_SETICON = 0x0080
     _WM_NCHITTEST = 0x0084
+    _WM_MOUSEMOVE = 0x0200
+    _WM_LBUTTONDOWN = 0x0201
+    _WM_MOUSELEAVE = 0x02A3
     _HTCLIENT = 1
     _HTCAPTION = 2
     _HTLEFT = 10
@@ -228,6 +231,7 @@ class PhonoodleMainWindow(QMainWindow):
         self._ui_ready = False
         self._shown_once = False
         self._win32_icon_applied = False
+        self._hovered_caption_btn: Optional[QToolButton] = None
         self._pending_maximized = False
         self._processes_loaded = False
         self._cached_palette_width = 260
@@ -779,6 +783,8 @@ class PhonoodleMainWindow(QMainWindow):
         if self._pending_ui_restore is not None:
             self._apply_pending_ui_restore(include_maximized=True)
             self._pending_ui_restore = None
+        self._sync_win32_corner_preference()
+        self._sync_window_max_button()
         self._baseline_ui_state = self._collect_ui_state()
         self._ui_ready = True
 
@@ -1755,9 +1761,37 @@ class PhonoodleMainWindow(QMainWindow):
             QEvent.Type.Enter,
             QEvent.Type.Leave,
         ):
-            self.btn_win_close.setIcon(
-                ui_icon("win_close_hover" if etype == QEvent.Type.Enter else "win_close", 11)
-            )
+            if etype == QEvent.Type.Enter:
+                self._set_hovered_caption_btn(self.btn_win_close)
+            elif self._hovered_caption_btn is self.btn_win_close:
+                # Only clear if cursor is genuinely outside close button bounds
+                gpos = self.mapFromGlobal(self.cursor().pos())
+                if not self._caption_btn_for_local_pos(gpos.x(), gpos.y()) is self.btn_win_close:
+                    self._set_hovered_caption_btn(None)
+        elif obj is self and etype == QEvent.Type.Leave:
+            if self._hovered_caption_btn is not None:
+                cpos = self.cursor().pos()
+                lpos = self.mapFromGlobal(cpos)
+                keep = False
+                if self.isVisible() and not self._is_window_minimized():
+                    if self._caption_btn_for_local_pos(lpos.x(), lpos.y()) is self._hovered_caption_btn:
+                        if sys.platform == "win32":
+                            try:
+                                dpr = max(1.0, float(self.devicePixelRatioF()))
+                                rc = wintypes.RECT()
+                                hwnd = int(self.winId())
+                                if _user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                                    pt = wintypes.POINT(
+                                        max(rc.left, min(rc.right - 1, int(round(cpos.x() * dpr)))),
+                                        max(rc.top, min(rc.bottom - 1, int(round(cpos.y() * dpr)))),
+                                    )
+                                    keep = _user32.WindowFromPoint(pt) == hwnd
+                            except Exception:
+                                keep = False
+                        else:
+                            keep = True
+                if not keep:
+                    self._set_hovered_caption_btn(None)
         elif obj is getattr(self, "workflow_tabs", None) and etype == QEvent.Type.Resize:
             if hasattr(self, "_workflow_tab_scroll"):
                 self._workflow_tab_scroll.updateGeometry()
@@ -1794,6 +1828,54 @@ class PhonoodleMainWindow(QMainWindow):
         self.btn_win_max.setIcon(ui_icon("win_restore" if is_max else "win_maximize", 11))
         self.btn_win_max.setToolTip("Restore Down" if is_max else "Maximize")
 
+    def _caption_btn_for_local_pos(self, lx: int, ly: int) -> Optional[QToolButton]:
+        if not hasattr(self, "btn_win_close"):
+            return None
+        if lx < 0 or ly < 0 or lx > self.width() or ly > self.height():
+            return None
+        clamped_x = min(max(0, self.width() - 1), lx)
+        clamped_y = min(max(0, self.height() - 1), ly)
+        child = self.childAt(clamped_x, clamped_y)
+        for btn in (self.btn_win_min, self.btn_win_max, self.btn_win_close):
+            if child is btn:
+                return btn
+        return None
+
+    def _set_hovered_caption_btn(self, target: Optional[QToolButton]) -> None:
+        prev = getattr(self, "_hovered_caption_btn", None)
+        if prev is target:
+            return
+        self._hovered_caption_btn = target
+        for btn in (
+            getattr(self, "btn_win_min", None),
+            getattr(self, "btn_win_max", None),
+            getattr(self, "btn_win_close", None),
+        ):
+            if btn is None:
+                continue
+            active = btn is target
+            if bool(btn.property("hovered")) != active:
+                btn.setProperty("hovered", active)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+            if btn is getattr(self, "btn_win_close", None):
+                btn.setIcon(ui_icon("win_close_hover" if active else "win_close", 11))
+
+    def _sync_win32_corner_preference(self) -> None:
+        """Use square corners when maximized so the top-right Close corner spans all screen pixels."""
+        if sys.platform != "win32":
+            return
+        try:
+            hwnd = int(self.winId())
+            dwmapi = ctypes.windll.dwmapi
+            is_max = bool(self.isMaximized()) or bool(self.windowState() & Qt.WindowState.WindowMaximized)
+            corner_pref = ctypes.c_int(1 if is_max else 2)  # 1=DWMWCP_DONOTROUND, 2=DWMWCP_ROUND
+            dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner_pref), ctypes.sizeof(corner_pref))
+            border_color = ctypes.c_uint(0xFFFFFFFE if is_max else 0x00212426)  # 0xFFFFFFFE=DWMWA_COLOR_NONE
+            dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_color), ctypes.sizeof(border_color))
+        except Exception:
+            pass
+
     def _apply_win32_taskbar_icon(self) -> None:
         """Bind native Win32 HICONs, taskbar system menu styles, and DWM frame attributes."""
         if sys.platform != "win32":
@@ -1824,15 +1906,7 @@ class PhonoodleMainWindow(QMainWindow):
             except Exception:
                 pass
 
-            # Request Windows 11 rounded corners + subtle obsidian frame border
-            try:
-                dwmapi = ctypes.windll.dwmapi
-                corner_pref = ctypes.c_int(2)  # DWMWCP_ROUND
-                dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner_pref), ctypes.sizeof(corner_pref))
-                border_color = ctypes.c_uint(0x00212426)  # COLORREF BGR for #262421
-                dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_color), ctypes.sizeof(border_color))
-            except Exception:
-                pass
+            self._sync_win32_corner_preference()
 
             ico_path = os.path.join(get_base_dir(), "assets", "icons", "app_icon.ico")
             if not os.path.exists(ico_path):
@@ -1911,14 +1985,11 @@ class PhonoodleMainWindow(QMainWindow):
                         dpr = max(1.0, float(self.devicePixelRatioF()))
                         lx = max(0, min(max(0, self.width() - 1), int((x - rc.left) / dpr)))
                         ly = max(0, min(max(0, self.height() - 1), int((y - rc.top) / dpr)))
-                        child = self.childAt(lx, ly)
-                        caption_btns = (
-                            getattr(self, "btn_win_min", None),
-                            getattr(self, "btn_win_max", None),
-                            getattr(self, "btn_win_close", None),
-                        )
-                        if child is not None and child in caption_btns:
+                        cap_btn = self._caption_btn_for_local_pos(lx, ly)
+                        if cap_btn is not None:
+                            self._set_hovered_caption_btn(cap_btn)
                             return True, _HTCLIENT
+                        self._set_hovered_caption_btn(None)
                         if not self.isMaximized():
                             b = max(5, int(round(6.0 * dpr)))
                             tb = max(4, int(round(4.0 * dpr)))
@@ -1943,8 +2014,31 @@ class PhonoodleMainWindow(QMainWindow):
                             if bottom:
                                 return True, _HTBOTTOM
                         if hasattr(self, "top_bar") and self.top_bar.geometry().contains(lx, ly):
+                            child = self.childAt(lx, ly)
                             if child in getattr(self, "_title_drag_widgets", ()):
                                 return True, _HTCAPTION
+                elif msg.message == _WM_MOUSEMOVE:
+                    cx = ctypes.c_short(msg.lParam & 0xFFFF).value
+                    cy = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+                    dpr = max(1.0, float(self.devicePixelRatioF()))
+                    lx = int(cx / dpr)
+                    ly = int(cy / dpr)
+                    cap_btn = self._caption_btn_for_local_pos(lx, ly)
+                    self._set_hovered_caption_btn(cap_btn)
+                elif msg.message == _WM_MOUSELEAVE:
+                    self._set_hovered_caption_btn(None)
+                elif msg.message == _WM_LBUTTONDOWN:
+                    cx = ctypes.c_short(msg.lParam & 0xFFFF).value
+                    cy = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+                    dpr = max(1.0, float(self.devicePixelRatioF()))
+                    fx = cx / dpr
+                    fy = cy / dpr
+                    # Handle extreme right/bottom fractional-DPI rounding edge where QPointF.toPoint() hits out-of-bounds
+                    if round(fx) >= self.width() or round(fy) >= self.height():
+                        cap_btn = self._caption_btn_for_local_pos(int(fx), int(fy))
+                        if cap_btn is not None:
+                            cap_btn.click()
+                            return True, 0
             except Exception:
                 pass
         return super().nativeEvent(eventType, message)
@@ -1958,6 +2052,7 @@ class PhonoodleMainWindow(QMainWindow):
             self._shown_once = True
             self._apply_pending_ui_restore(include_maximized=True)
             QTimer.singleShot(0, self._finalize_initial_ui)
+        self._sync_win32_corner_preference()
         self._sync_window_max_button()
 
     def moveEvent(self, event) -> None:  # noqa: N802
@@ -1971,6 +2066,7 @@ class PhonoodleMainWindow(QMainWindow):
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
+            self._sync_win32_corner_preference()
             self._sync_window_max_button()
             self._on_ui_state_changed()
 
