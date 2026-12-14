@@ -2509,6 +2509,61 @@ def test_dock_visibility_preserved_when_minimized_and_flushed_on_toggle(qapp, tm
         win3.close()
 
 
+def test_integrated_titlebar_controls_and_caption_buttons(qapp):
+    import sys
+
+    win = PhonoodleMainWindow(auto_start=False, restore_cache=False)
+    win.show()
+    qapp.processEvents()
+    try:
+        assert bool(win.windowFlags() & Qt.WindowType.FramelessWindowHint)
+        for widget in (
+            win.menu_bar,
+            win.workflow_tabs,
+            win.btn_new_tab,
+            win.btn_undo,
+            win.btn_redo,
+            win.btn_save,
+            win.btn_refresh,
+            win.btn_engine,
+            win.btn_win_min,
+            win.btn_win_max,
+            win.btn_win_close,
+        ):
+            assert win.top_bar.isAncestorOf(widget)
+
+        # Single horizontal row: every titlebar control lies within the 38px titlebar height
+        assert win.top_bar.height() <= 40
+        assert win.childAt(win.width() - 1, 0) is win.btn_win_close
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            rc = wintypes.RECT()
+            if ctypes.windll.user32.GetWindowRect(int(win.winId()), ctypes.byref(rc)):
+                msg = wintypes.MSG()
+                msg.hWnd = int(win.winId())
+                msg.message = 0x0084  # WM_NCHITTEST
+                # Top-right extreme pixel (rc.right - 1, rc.top) must NOT hijack close button as resize
+                msg.lParam = ((rc.top & 0xFFFF) << 16) | ((rc.right - 1) & 0xFFFF)
+                handled, ht = win.nativeEvent(b"windows_generic_MSG", ctypes.addressof(msg))
+                assert (handled, ht) == (True, 1)  # _HTCLIENT: full close button hit area at top-right corner
+
+        assert win.btn_win_max.toolTip() == "Maximize"
+        win.btn_win_max.click()
+        qapp.processEvents()
+        assert win.isMaximized()
+        assert win.childAt(win.width() - 1, 0) is win.btn_win_close
+        assert win.btn_win_max.toolTip() == "Restore Down"
+        win.btn_win_max.click()
+        qapp.processEvents()
+        assert not win.isMaximized()
+        assert win.btn_win_max.toolTip() == "Maximize"
+    finally:
+        win.close()
+
+
+
 
 
 

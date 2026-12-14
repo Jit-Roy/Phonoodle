@@ -298,6 +298,34 @@ QPushButton#ComfyRunButton[running="true"]:hover {{
     border-color: #7D423D;
 }}
 
+/* Integrated Title Bar Window Controls (Electron / Windows 11 proportions: 46x38) */
+QToolButton#WindowCaptionBtn {{
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+    margin: 0px;
+}}
+QToolButton#WindowCaptionBtn:hover {{
+    background-color: rgba(255, 255, 255, 0.08);
+}}
+QToolButton#WindowCaptionBtn:pressed {{
+    background-color: rgba(255, 255, 255, 0.14);
+}}
+QToolButton#WindowCloseBtn {{
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+    margin: 0px;
+}}
+QToolButton#WindowCloseBtn:hover {{
+    background-color: #E81123;
+}}
+QToolButton#WindowCloseBtn:pressed {{
+    background-color: #C42B1C;
+}}
+
 /* Floating Bottom-Right Canvas Controls */
 QFrame#CanvasFloatingBar {{
     background-color: rgba(23, 22, 21, 235);

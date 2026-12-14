@@ -152,6 +152,11 @@ _UI_SVG_MAP: Dict[str, str] = {
     "zoom_fit": "ui/zoom_fit.svg",
     "terminal": "ui/terminal.svg",
     "palette": "ui/palette.svg",
+    "win_minimize": "ui/win_minimize.svg",
+    "win_maximize": "ui/win_maximize.svg",
+    "win_restore": "ui/win_restore.svg",
+    "win_close": "ui/win_close.svg",
+    "win_close_hover": "ui/win_close_hover.svg",
 }
 
 

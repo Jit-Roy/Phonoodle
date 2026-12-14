@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
     QMenuBar,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QTabBar,
     QToolButton,
     QVBoxLayout,
@@ -53,6 +55,17 @@ if sys.platform == "win32":
 
     _user32 = ctypes.windll.user32
     _WM_SETICON = 0x0080
+    _WM_NCHITTEST = 0x0084
+    _HTCLIENT = 1
+    _HTCAPTION = 2
+    _HTLEFT = 10
+    _HTRIGHT = 11
+    _HTTOP = 12
+    _HTTOPLEFT = 13
+    _HTTOPRIGHT = 14
+    _HTBOTTOM = 15
+    _HTBOTTOMLEFT = 16
+    _HTBOTTOMRIGHT = 17
     _ICON_SMALL = 0
     _ICON_BIG = 1
     _IMAGE_ICON = 1
@@ -127,6 +140,38 @@ class _TabRenameLineEdit(QLineEdit):
             self.commit_fn()
 
 
+class _WorkflowTabScrollArea(QScrollArea):
+    """Shrink-capable horizontal viewport for workflow tabs so caption buttons stay pinned."""
+
+    def __init__(self, tab_bar: WorkflowTabBar, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._tab_bar = tab_bar
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidgetResizable(False)
+        self.setFixedHeight(38)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.viewport().setStyleSheet("background: transparent;")
+        self.setWidget(tab_bar)
+
+    def sizeHint(self) -> QSize:
+        return QSize(max(1, self._tab_bar.width()), 38)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(48, 38)
+
+    def wheelEvent(self, event) -> None:  # noqa: N802
+        delta = event.angleDelta().x() or event.angleDelta().y()
+        if delta != 0:
+            sb = self.horizontalScrollBar()
+            sb.setValue(sb.value() - delta // 2)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+
 class PhonoodleMainWindow(QMainWindow):
     """Studio main window with ComfyUI workflow tabs, inline node canvas, and closable terminal."""
 
@@ -139,6 +184,12 @@ class PhonoodleMainWindow(QMainWindow):
         engine_factory: Optional[Callable[[], Any]] = None,
     ) -> None:
         super().__init__()
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowSystemMenuHint
+            | Qt.WindowType.WindowMinMaxButtonsHint
+        )
         self.setWindowTitle("Untitled Workflow — Phonoodle Studio")
         app = QApplication.instance()
         app_icon = app.windowIcon() if isinstance(app, QApplication) else QIcon()
@@ -278,8 +329,15 @@ class PhonoodleMainWindow(QMainWindow):
         self.top_bar.setObjectName("ComfyTopBar")
         self.top_bar.setFixedHeight(38)
         top_lay = QHBoxLayout(self.top_bar)
-        top_lay.setContentsMargins(8, 0, 10, 0)
-        top_lay.setSpacing(6)
+        top_lay.setContentsMargins(8, 0, 0, 0)
+        top_lay.setSpacing(4)
+
+        self._title_brand_lbl = QLabel(self.top_bar)
+        self._title_brand_lbl.setFixedSize(22, 22)
+        self._title_brand_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._title_brand_lbl.setPixmap(ui_icon("app_brand", 18).pixmap(18, 18))
+        self._title_brand_lbl.setToolTip("Phonoodle Studio")
+        top_lay.addWidget(self._title_brand_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
 
         # Actions (bound with global shortcuts so Ctrl+A / Ctrl+S / Ctrl+Z / Ctrl+Y / Ctrl+` always work)
         self.act_new = QAction(ui_icon("new_workflow", 16), "New Workflow", self)
@@ -390,12 +448,12 @@ class PhonoodleMainWindow(QMainWindow):
         self.menu_bar.setFixedHeight(self.menu_bar.sizeHint().height())
         top_lay.addWidget(self.menu_bar, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        sep_left = QFrame(self.top_bar)
-        sep_left.setFrameShape(QFrame.Shape.VLine)
-        sep_left.setFixedWidth(1)
-        sep_left.setFixedHeight(20)
-        sep_left.setStyleSheet(f"background-color: {COMFY_STROKE};")
-        top_lay.addWidget(sep_left, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._title_left_sep = QFrame(self.top_bar)
+        self._title_left_sep.setFrameShape(QFrame.Shape.VLine)
+        self._title_left_sep.setFixedWidth(1)
+        self._title_left_sep.setFixedHeight(20)
+        self._title_left_sep.setStyleSheet(f"background-color: {COMFY_STROKE};")
+        top_lay.addWidget(self._title_left_sep, 0, Qt.AlignmentFlag.AlignVCenter)
 
         # Workflow Tabs + '+' New Blank Workflow Button
         self.workflow_tabs = WorkflowTabBar(self.top_bar)
@@ -405,7 +463,9 @@ class PhonoodleMainWindow(QMainWindow):
         self.workflow_tabs.currentChanged.connect(self._on_workflow_tab_changed)
         self.workflow_tabs.tabMoved.connect(self._on_workflow_tab_moved)
         self.workflow_tabs.tabBarDoubleClicked.connect(self._begin_tab_rename)
-        top_lay.addWidget(self.workflow_tabs, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._workflow_tab_scroll = _WorkflowTabScrollArea(self.workflow_tabs, self.top_bar)
+        self.workflow_tabs.installEventFilter(self)
+        top_lay.addWidget(self._workflow_tab_scroll, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_new_tab = QToolButton(self.top_bar)
         self.btn_new_tab.setObjectName("NewWorkflowButton")
@@ -465,6 +525,50 @@ class PhonoodleMainWindow(QMainWindow):
         self.btn_engine.setToolTip("Start / Stop Real-Time Audio Engine")
         self.btn_engine.clicked.connect(self._on_run_button_clicked)
         top_lay.addWidget(self.btn_engine, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        top_lay.addSpacing(4)
+
+        win_ctrl_box = QWidget(self.top_bar)
+        win_ctrl_box.setFixedSize(138, 38)
+        win_ctrl_lay = QHBoxLayout(win_ctrl_box)
+        win_ctrl_lay.setContentsMargins(0, 0, 0, 0)
+        win_ctrl_lay.setSpacing(0)
+
+        self.btn_win_min = QToolButton(win_ctrl_box)
+        self.btn_win_min.setObjectName("WindowCaptionBtn")
+        self.btn_win_min.setFixedSize(46, 38)
+        self.btn_win_min.setIcon(ui_icon("win_minimize", 11))
+        self.btn_win_min.setIconSize(QSize(11, 11))
+        self.btn_win_min.setToolTip("Minimize")
+        self.btn_win_min.clicked.connect(self.showMinimized)
+        win_ctrl_lay.addWidget(self.btn_win_min)
+
+        self.btn_win_max = QToolButton(win_ctrl_box)
+        self.btn_win_max.setObjectName("WindowCaptionBtn")
+        self.btn_win_max.setFixedSize(46, 38)
+        self.btn_win_max.setIcon(ui_icon("win_maximize", 11))
+        self.btn_win_max.setIconSize(QSize(11, 11))
+        self.btn_win_max.setToolTip("Maximize")
+        self.btn_win_max.clicked.connect(self._toggle_window_maximized)
+        win_ctrl_lay.addWidget(self.btn_win_max)
+
+        self.btn_win_close = QToolButton(win_ctrl_box)
+        self.btn_win_close.setObjectName("WindowCloseBtn")
+        self.btn_win_close.setFixedSize(46, 38)
+        self.btn_win_close.setIcon(ui_icon("win_close", 11))
+        self.btn_win_close.setIconSize(QSize(11, 11))
+        self.btn_win_close.setToolTip("Close")
+        self.btn_win_close.clicked.connect(self.close)
+        self.btn_win_close.installEventFilter(self)
+        win_ctrl_lay.addWidget(self.btn_win_close)
+
+        top_lay.addWidget(win_ctrl_box, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._title_drag_widgets = (
+            self.top_bar,
+            self._title_brand_lbl,
+            self._title_left_sep,
+        )
 
         self.setMenuWidget(self.top_bar)
 
@@ -1647,6 +1751,20 @@ class PhonoodleMainWindow(QMainWindow):
                 if gpos is None or not ed.rect().contains(ed.mapFromGlobal(gpos)):
                     if ed.commit_fn is not None:
                         ed.commit_fn()
+        elif obj is getattr(self, "btn_win_close", None) and etype in (
+            QEvent.Type.Enter,
+            QEvent.Type.Leave,
+        ):
+            self.btn_win_close.setIcon(
+                ui_icon("win_close_hover" if etype == QEvent.Type.Enter else "win_close", 11)
+            )
+        elif obj is getattr(self, "workflow_tabs", None) and etype == QEvent.Type.Resize:
+            if hasattr(self, "_workflow_tab_scroll"):
+                self._workflow_tab_scroll.updateGeometry()
+                idx = self.workflow_tabs.currentIndex()
+                r = self.workflow_tabs.tabRect(idx)
+                if r.isValid():
+                    self._workflow_tab_scroll.ensureVisible(r.center().x(), r.center().y(), 24, 0)
         elif (
             etype == QEvent.Type.Resize
             and self._ui_ready
@@ -1662,8 +1780,22 @@ class PhonoodleMainWindow(QMainWindow):
                 self._on_ui_state_changed()
         return super().eventFilter(obj, event)
 
+    def _toggle_window_maximized(self) -> None:
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+        self._sync_window_max_button()
+
+    def _sync_window_max_button(self) -> None:
+        if not hasattr(self, "btn_win_max"):
+            return
+        is_max = bool(self.isMaximized()) or bool(self.windowState() & Qt.WindowState.WindowMaximized)
+        self.btn_win_max.setIcon(ui_icon("win_restore" if is_max else "win_maximize", 11))
+        self.btn_win_max.setToolTip("Restore Down" if is_max else "Maximize")
+
     def _apply_win32_taskbar_icon(self) -> None:
-        """Bind native Win32 HICONs on the window HWND so the Windows Taskbar displays the logo cleanly."""
+        """Bind native Win32 HICONs, taskbar system menu styles, and DWM frame attributes."""
         if sys.platform != "win32":
             return
         try:
@@ -1673,11 +1805,38 @@ class PhonoodleMainWindow(QMainWindow):
             except Exception:
                 pass
 
+            hwnd = int(self.winId())
+
+            # Keep native taskbar minimize/restore/snap behavior on the frameless HWND
+            try:
+                GWL_STYLE = -16
+                WS_MINIMIZEBOX = 0x00020000
+                WS_MAXIMIZEBOX = 0x00010000
+                WS_SYSMENU = 0x00080000
+                get_long = getattr(_user32, "GetWindowLongPtrW", getattr(_user32, "GetWindowLongW", None))
+                set_long = getattr(_user32, "SetWindowLongPtrW", getattr(_user32, "SetWindowLongW", None))
+                if get_long and set_long:
+                    style = int(get_long(hwnd, GWL_STYLE))
+                    new_style = style | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU
+                    if new_style != style:
+                        set_long(hwnd, GWL_STYLE, new_style)
+                        _user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0020)
+            except Exception:
+                pass
+
+            # Request Windows 11 rounded corners + subtle obsidian frame border
+            try:
+                dwmapi = ctypes.windll.dwmapi
+                corner_pref = ctypes.c_int(2)  # DWMWCP_ROUND
+                dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner_pref), ctypes.sizeof(corner_pref))
+                border_color = ctypes.c_uint(0x00212426)  # COLORREF BGR for #262421
+                dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_color), ctypes.sizeof(border_color))
+            except Exception:
+                pass
+
             ico_path = os.path.join(get_base_dir(), "assets", "icons", "app_icon.ico")
             if not os.path.exists(ico_path):
                 return
-
-            hwnd = int(self.winId())
             _user32.LoadImageW.restype = wintypes.HANDLE
             _user32.LoadImageW.argtypes = [
                 wintypes.HINSTANCE,
@@ -1739,6 +1898,57 @@ class PhonoodleMainWindow(QMainWindow):
         except Exception:
             pass
 
+    def nativeEvent(self, eventType, message):  # noqa: N802
+        if sys.platform == "win32" and eventType == b"windows_generic_MSG" and message:
+            try:
+                msg = wintypes.MSG.from_address(int(message))
+                if msg.message == _WM_NCHITTEST:
+                    hwnd = int(msg.hWnd or self.winId())
+                    rc = wintypes.RECT()
+                    if _user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                        x = ctypes.c_short(msg.lParam & 0xFFFF).value
+                        y = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+                        dpr = max(1.0, float(self.devicePixelRatioF()))
+                        lx = max(0, min(max(0, self.width() - 1), int((x - rc.left) / dpr)))
+                        ly = max(0, min(max(0, self.height() - 1), int((y - rc.top) / dpr)))
+                        child = self.childAt(lx, ly)
+                        caption_btns = (
+                            getattr(self, "btn_win_min", None),
+                            getattr(self, "btn_win_max", None),
+                            getattr(self, "btn_win_close", None),
+                        )
+                        if child is not None and child in caption_btns:
+                            return True, _HTCLIENT
+                        if not self.isMaximized():
+                            b = max(5, int(round(6.0 * dpr)))
+                            tb = max(4, int(round(4.0 * dpr)))
+                            left = x < rc.left + b
+                            right = x >= rc.right - b
+                            top = y < rc.top + tb
+                            bottom = y >= rc.bottom - b
+                            if top and left:
+                                return True, _HTTOPLEFT
+                            if top and right:
+                                return True, _HTTOPRIGHT
+                            if bottom and left:
+                                return True, _HTBOTTOMLEFT
+                            if bottom and right:
+                                return True, _HTBOTTOMRIGHT
+                            if left:
+                                return True, _HTLEFT
+                            if right:
+                                return True, _HTRIGHT
+                            if top:
+                                return True, _HTTOP
+                            if bottom:
+                                return True, _HTBOTTOM
+                        if hasattr(self, "top_bar") and self.top_bar.geometry().contains(lx, ly):
+                            if child in getattr(self, "_title_drag_widgets", ()):
+                                return True, _HTCAPTION
+            except Exception:
+                pass
+        return super().nativeEvent(eventType, message)
+
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         if not self._win32_icon_applied:
@@ -1748,6 +1958,7 @@ class PhonoodleMainWindow(QMainWindow):
             self._shown_once = True
             self._apply_pending_ui_restore(include_maximized=True)
             QTimer.singleShot(0, self._finalize_initial_ui)
+        self._sync_window_max_button()
 
     def moveEvent(self, event) -> None:  # noqa: N802
         super().moveEvent(event)
@@ -1760,6 +1971,7 @@ class PhonoodleMainWindow(QMainWindow):
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
+            self._sync_window_max_button()
             self._on_ui_state_changed()
 
     def closeEvent(self, event) -> None:
