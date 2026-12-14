@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTabBar,
     QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -277,7 +278,7 @@ class PhonoodleMainWindow(QMainWindow):
         self.top_bar.setObjectName("ComfyTopBar")
         self.top_bar.setFixedHeight(38)
         top_lay = QHBoxLayout(self.top_bar)
-        top_lay.setContentsMargins(6, 0, 8, 0)
+        top_lay.setContentsMargins(8, 0, 10, 0)
         top_lay.setSpacing(6)
 
         # Actions (bound with global shortcuts so Ctrl+A / Ctrl+S / Ctrl+Z / Ctrl+Y / Ctrl+` always work)
@@ -353,7 +354,7 @@ class PhonoodleMainWindow(QMainWindow):
         self.act_refresh.setShortcut(QKeySequence("F5"))
         self.act_refresh.triggered.connect(lambda: self.refresh_devices_and_processes(log_feedback=True))
 
-        # Compact inline menu bar on left of ComfyUI top bar
+        # Compact inline Menu Bar on left of single-row top bar
         self.menu_bar = QMenuBar(self.top_bar)
         self.menu_bar.setNativeMenuBar(False)
         file_m = self.menu_bar.addMenu("File")
@@ -392,23 +393,24 @@ class PhonoodleMainWindow(QMainWindow):
         sep_left = QFrame(self.top_bar)
         sep_left.setFrameShape(QFrame.Shape.VLine)
         sep_left.setFixedWidth(1)
+        sep_left.setFixedHeight(20)
         sep_left.setStyleSheet(f"background-color: {COMFY_STROKE};")
-        top_lay.addWidget(sep_left)
+        top_lay.addWidget(sep_left, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        # ComfyUI Workflow Tabs + '+' New Blank Workflow Button
+        # Workflow Tabs + '+' New Blank Workflow Button
         self.workflow_tabs = WorkflowTabBar(self.top_bar)
         self.workflow_tabs.setObjectName("WorkflowTabs")
-        self.workflow_tabs.setIconSize(QSize(14, 14))
+        self.workflow_tabs.setIconSize(QSize(10, 10))
         self._add_workflow_tab_item(self._tabs[0])
         self.workflow_tabs.currentChanged.connect(self._on_workflow_tab_changed)
         self.workflow_tabs.tabMoved.connect(self._on_workflow_tab_moved)
         self.workflow_tabs.tabBarDoubleClicked.connect(self._begin_tab_rename)
-        top_lay.addWidget(self.workflow_tabs)
+        top_lay.addWidget(self.workflow_tabs, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_new_tab = QToolButton(self.top_bar)
         self.btn_new_tab.setObjectName("NewWorkflowButton")
         self.btn_new_tab.setText("+")
-        self.btn_new_tab.setFixedSize(28, 28)
+        self.btn_new_tab.setFixedSize(26, 26)
         self.btn_new_tab.setToolTip("New Blank Workflow (Ctrl+N)")
         self.btn_new_tab.setAccessibleName("New Blank Workflow")
         self.btn_new_tab.clicked.connect(self.new_project_tab)
@@ -416,53 +418,53 @@ class PhonoodleMainWindow(QMainWindow):
 
         top_lay.addStretch(1)
 
-        # ComfyUI Right Action Cluster (compact Undo / Redo / Save / Refresh + primary Run button)
+        # Right Action Cluster (Undo / Redo / Save / Refresh + Run/Stop)
         self.btn_undo = QToolButton(self.top_bar)
-        self.btn_undo.setObjectName("ComfyIconBtn")
-        self.btn_undo.setIcon(ui_icon("undo", 15))
-        self.btn_undo.setIconSize(QSize(15, 15))
+        self.btn_undo.setObjectName("ComfyFlatIconBtn")
+        self.btn_undo.setIcon(ui_icon("undo", 16))
+        self.btn_undo.setIconSize(QSize(16, 16))
         self.btn_undo.setToolTip("Undo (Ctrl+Z)")
         self.btn_undo.setEnabled(False)
         self.btn_undo.clicked.connect(self.canvas.undo_stack.undo)
-        top_lay.addWidget(self.btn_undo)
+        top_lay.addWidget(self.btn_undo, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_redo = QToolButton(self.top_bar)
-        self.btn_redo.setObjectName("ComfyIconBtn")
-        self.btn_redo.setIcon(ui_icon("redo", 15))
-        self.btn_redo.setIconSize(QSize(15, 15))
+        self.btn_redo.setObjectName("ComfyFlatIconBtn")
+        self.btn_redo.setIcon(ui_icon("redo", 16))
+        self.btn_redo.setIconSize(QSize(16, 16))
         self.btn_redo.setToolTip("Redo (Ctrl+Y)")
         self.btn_redo.setEnabled(False)
         self.btn_redo.clicked.connect(self.canvas.undo_stack.redo)
-        top_lay.addWidget(self.btn_redo)
+        top_lay.addWidget(self.btn_redo, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_save = QToolButton(self.top_bar)
         self.btn_save.setObjectName("ComfyIconBtn")
-        self.btn_save.setIcon(ui_icon("save_file", 15))
-        self.btn_save.setIconSize(QSize(15, 15))
+        self.btn_save.setIcon(ui_icon("save_file", 14))
+        self.btn_save.setIconSize(QSize(14, 14))
         self.btn_save.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_save.setText("Save")
         self.btn_save.setToolTip("Save Workflow (Ctrl+S)")
         self.btn_save.clicked.connect(self.save_project)
-        top_lay.addWidget(self.btn_save)
+        top_lay.addWidget(self.btn_save, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_refresh = QToolButton(self.top_bar)
         self.btn_refresh.setObjectName("ComfyIconBtn")
-        self.btn_refresh.setIcon(ui_icon("refresh", 15))
-        self.btn_refresh.setIconSize(QSize(15, 15))
+        self.btn_refresh.setIcon(ui_icon("refresh", 14))
+        self.btn_refresh.setIconSize(QSize(14, 14))
         self.btn_refresh.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_refresh.setText("Refresh")
         self.btn_refresh.setToolTip("Refresh Windows Audio Devices & Processes (F5)")
         self.btn_refresh.clicked.connect(lambda: self.refresh_devices_and_processes(log_feedback=True))
-        top_lay.addWidget(self.btn_refresh)
+        top_lay.addWidget(self.btn_refresh, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_engine = QPushButton(" Run", self.top_bar)
         self.btn_engine.setObjectName("ComfyRunButton")
-        self.btn_engine.setIcon(ui_icon("play_btn", 14))
-        self.btn_engine.setIconSize(QSize(14, 14))
+        self.btn_engine.setIcon(ui_icon("play_btn", 12))
+        self.btn_engine.setIconSize(QSize(12, 12))
         self.btn_engine.setProperty("running", False)
         self.btn_engine.setToolTip("Start / Stop Real-Time Audio Engine")
         self.btn_engine.clicked.connect(self._on_run_button_clicked)
-        top_lay.addWidget(self.btn_engine)
+        top_lay.addWidget(self.btn_engine, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.setMenuWidget(self.top_bar)
 
@@ -490,25 +492,18 @@ class PhonoodleMainWindow(QMainWindow):
         strip.setObjectName("BottomToggleStrip")
         strip.setFixedHeight(26)
         lay = QHBoxLayout(strip)
-        lay.setContentsMargins(8, 2, 10, 2)
+        lay.setContentsMargins(12, 2, 10, 2)
         lay.setSpacing(10)
 
-        self.btn_status_terminal = QToolButton(strip)
-        self.btn_status_terminal.setObjectName("TerminalToggleBtn")
-        self.btn_status_terminal.setIcon(ui_icon("terminal", 14))
-        self.btn_status_terminal.setIconSize(QSize(14, 14))
-        self.btn_status_terminal.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.btn_status_terminal.setText("Terminal")
-        self.btn_status_terminal.setCheckable(True)
-        self.btn_status_terminal.setChecked(True)
-        self.btn_status_terminal.setToolTip("Open / Close Meters, Status & Logs Terminal (Ctrl+`)")
-        self.btn_status_terminal.clicked.connect(self.toggle_terminal_panel)
-        lay.addWidget(self.btn_status_terminal)
+        self.lbl_status_engine = QLabel("Engine Stopped", strip)
+        self.lbl_status_engine.setStyleSheet(f"color: {COMFY_TEXT_MUTED}; font-size: 11px;")
+        lay.addWidget(self.lbl_status_engine)
+        lay.addStretch(1)
 
         self.btn_status_palette = QToolButton(strip)
         self.btn_status_palette.setObjectName("TerminalToggleBtn")
-        self.btn_status_palette.setIcon(ui_icon("palette", 14))
-        self.btn_status_palette.setIconSize(QSize(14, 14))
+        self.btn_status_palette.setIcon(ui_icon("palette", 13))
+        self.btn_status_palette.setIconSize(QSize(13, 13))
         self.btn_status_palette.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.btn_status_palette.setText("Node Palette")
         self.btn_status_palette.setCheckable(True)
@@ -517,14 +512,17 @@ class PhonoodleMainWindow(QMainWindow):
         self.btn_status_palette.clicked.connect(self.toggle_palette_panel)
         lay.addWidget(self.btn_status_palette)
 
-        self.lbl_status_engine = QLabel("Engine Stopped", strip)
-        self.lbl_status_engine.setStyleSheet(f"color: {COMFY_TEXT_SECONDARY}; font-size: 11px;")
-        lay.addWidget(self.lbl_status_engine)
-        lay.addStretch(1)
-
-        self.lbl_status_hint = QLabel("Ctrl+A Select All  •  Ctrl+Click Multi-Select  •  Ctrl+S Save", strip)
-        self.lbl_status_hint.setStyleSheet(f"color: {COMFY_TEXT_MUTED}; font-size: 11px;")
-        lay.addWidget(self.lbl_status_hint)
+        self.btn_status_terminal = QToolButton(strip)
+        self.btn_status_terminal.setObjectName("TerminalToggleBtn")
+        self.btn_status_terminal.setIcon(ui_icon("terminal", 13))
+        self.btn_status_terminal.setIconSize(QSize(13, 13))
+        self.btn_status_terminal.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_status_terminal.setText("Terminal")
+        self.btn_status_terminal.setCheckable(True)
+        self.btn_status_terminal.setChecked(True)
+        self.btn_status_terminal.setToolTip("Open / Close Meters, Status & Logs Terminal (Ctrl+`)")
+        self.btn_status_terminal.clicked.connect(self.toggle_terminal_panel)
+        lay.addWidget(self.btn_status_terminal)
 
         sb = self.statusBar()
         sb.setSizeGripEnabled(False)
@@ -1145,7 +1143,7 @@ class PhonoodleMainWindow(QMainWindow):
         self.act_engine_toggle.setText("Stop Audio Engine" if running else "Start Audio Engine")
         self.act_engine_toggle.blockSignals(False)
 
-        self.btn_engine.setIcon(ui_icon("stop_btn" if running else "play_btn", 14))
+        self.btn_engine.setIcon(ui_icon("stop_btn" if running else "play_btn", 12))
         self.btn_engine.setText(" Stop" if running else " Run")
         self.btn_engine.setProperty("running", running)
         self.btn_engine.style().unpolish(self.btn_engine)
@@ -1230,7 +1228,8 @@ class PhonoodleMainWindow(QMainWindow):
             stats = self.engine.get_engine_stats()
             meters = self.engine.get_node_meters()
             self.canvas.update_meters(meters)
-            self.bottom_panel.update_telemetry(stats, self.project.nodes, meters)
+            if self.bottom_dock.isVisible():
+                self.bottom_panel.update_telemetry(stats, self.project.nodes, meters)
 
         if hasattr(self, "_transient_status_until") and time.monotonic() < self._transient_status_until:
             return
@@ -1245,9 +1244,11 @@ class PhonoodleMainWindow(QMainWindow):
             if t.tab_id != self._active_tab_id and self._is_engine_running(t.engine)
         )
         bg_suffix = f"  •  {bg_running} bg tab{'s' if bg_running != 1 else ''} running" if bg_running > 0 else ""
-        self.lbl_status_engine.setText(
+        status_text = (
             f"Engine {state}  •  {stats.sample_rate} Hz  •  {stats.active_nodes} nodes  •  Blocks: {stats.processed_blocks}{bg_suffix}"
         )
+        if self.lbl_status_engine.text() != status_text:
+            self.lbl_status_engine.setText(status_text)
 
     def _poll_engine_telemetry(self) -> None:
         if self.isMinimized():

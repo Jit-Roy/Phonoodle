@@ -92,13 +92,13 @@ from phonoodle.ui.widget_helpers import (
 )
 
 
-NODE_WIDTH = 264.0
-MIN_NODE_WIDTH = 220.0
+NODE_WIDTH = 268.0
+MIN_NODE_WIDTH = 224.0
 RESIZE_HANDLE_SIZE = 15.0
-HEADER_HEIGHT = 28.0
+HEADER_HEIGHT = 36.0
 PORT_ROW_HEIGHT = 20.0
-FOOTER_HEIGHT = 18.0
-PORT_RADIUS = 6.0
+FOOTER_HEIGHT = 12.0
+PORT_RADIUS = 4.5
 NODE_DRAG_MIME_TYPE = "application/x-phonoodle-node"
 
 _RESIZE_CURSORS = {
@@ -617,11 +617,12 @@ class PortItem(QGraphicsObject):
     def paint(self, painter: QPainter, option, widget=None) -> None:
         color = QColor(PORT_OUTPUT_COLOR if self.is_output else PORT_INPUT_COLOR)
         if self._hovered:
-            color = color.lighter(135)
+            color = color.lighter(130)
+        r = PORT_RADIUS + (1.0 if self._hovered else 0.0)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#0B0E14"), 1.5))
+        painter.setPen(QPen(QColor("#161514"), 1.5))
         painter.setBrush(QBrush(color))
-        painter.drawEllipse(QPointF(0, 0), PORT_RADIUS, PORT_RADIUS)
+        painter.drawEllipse(QPointF(0, 0), r, r)
 
     def hoverEnterEvent(self, event) -> None:
         self._hovered = True
@@ -695,9 +696,15 @@ class NodeItem(QGraphicsObject):
         self._sync_ports_and_proxy_geometry()
         self.sync_from_model()
 
+    def _is_multi_port(self) -> bool:
+        spec = self.model.spec()
+        return len(spec.input_ports) > 1 or len(spec.output_ports) > 1
+
     def _port_area_height(self) -> float:
         spec = self.model.spec()
         rows = max(len(spec.input_ports), len(spec.output_ports), 1)
+        if rows <= 1:
+            return 8.0
         return 6.0 + rows * PORT_ROW_HEIGHT
 
     def compute_min_size(self) -> Tuple[float, float]:
@@ -781,7 +788,8 @@ class NodeItem(QGraphicsObject):
 
     def _build_ports(self) -> None:
         spec = self.model.spec()
-        y0 = HEADER_HEIGHT + 12.0
+        multi = self._is_multi_port()
+        y0 = (HEADER_HEIGHT + 12.0) if multi else (HEADER_HEIGHT + 16.0)
         for idx, label in enumerate(spec.input_ports):
             p = PortItem(self, idx, is_output=False, label=label)
             p.setPos(0.0, y0 + idx * PORT_ROW_HEIGHT)
@@ -796,8 +804,8 @@ class NodeItem(QGraphicsObject):
         root.setObjectName("NodeInlineWidgetRoot")
         root.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         lay = QVBoxLayout(root)
-        lay.setContentsMargins(0, 2, 0, 2)
-        lay.setSpacing(4)
+        lay.setContentsMargins(6, 4, 6, 4)
+        lay.setSpacing(7)
 
         nt = self.model.node_type
         has_widgets = False
@@ -843,24 +851,25 @@ class NodeItem(QGraphicsObject):
             f_row.setContentsMargins(0, 0, 0, 0)
             f_row.setSpacing(6)
             f_lbl = QLabel("File", root)
-            f_lbl.setFixedWidth(28)
-            f_lbl.setStyleSheet("color: #BCBCBC; font-size: 11px;")
+            f_lbl.setFixedWidth(26)
+            f_lbl.setStyleSheet("color: #ACA69E; font-size: 11px;")
             self.edit_player_file = QLineEdit(root)
             self.edit_player_file.setPlaceholderText("Select audio file...")
             fname = os.path.basename(self.model.file_path) if self.model.file_path else ""
             self.edit_player_file.setText(fname)
             self.edit_player_file.setReadOnly(True)
             self.edit_player_file.setStyleSheet(
-                "QLineEdit { background-color: #161616; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; padding: 2px 4px; font-size: 10px; }"
+                "QLineEdit { background-color: #161514; color: #E4E0DA; border: 1px solid #35322E; "
+                "border-radius: 5px; padding: 3px 6px; font-size: 10px; }"
             )
-            self.btn_player_browse = QPushButton("📁", root)
-            self.btn_player_browse.setFixedWidth(26)
+            self.btn_player_browse = QPushButton(root)
+            self.btn_player_browse.setIcon(ui_icon("folder", 14))
+            self.btn_player_browse.setIconSize(QSize(14, 14))
+            self.btn_player_browse.setFixedSize(26, 24)
             self.btn_player_browse.setToolTip("Browse audio file (.wav, .mp3, .flac, etc.)")
             self.btn_player_browse.setStyleSheet(
-                "QPushButton { background-color: #2D2D2D; color: #EDEDED; border: 1px solid #383838; "
-                "border-radius: 4px; font-size: 11px; padding: 2px 0px; }"
-                "QPushButton:hover { background-color: #383838; border-color: #555555; }"
+                "QPushButton { background-color: transparent; border: none; border-radius: 5px; padding: 2px; }"
+                "QPushButton:hover { background-color: #2D2A27; }"
             )
             self.btn_player_browse.clicked.connect(self._on_player_browse_clicked)
             f_row.addWidget(f_lbl)
@@ -873,26 +882,31 @@ class NodeItem(QGraphicsObject):
             act_row.setContentsMargins(0, 0, 0, 0)
             act_row.setSpacing(6)
 
-            self.btn_player_play = QPushButton("▶ Play", root)
+            self.btn_player_play = QPushButton("Play", root)
+            self.btn_player_play.setIcon(ui_icon("player_play", 11))
+            self.btn_player_play.setIconSize(QSize(11, 11))
             self.btn_player_play.setToolTip("Play switch: triggers audio playback immediately every time it is clicked.")
             self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #925808; color: #FFFFFF; font-weight: bold; "
-                "border: 1px solid #D97706; border-radius: 4px; padding: 3px 8px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #B45309; }"
+                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
+                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #F5A03B; }"
             )
             self.btn_player_play.clicked.connect(self._on_player_play_clicked)
 
-            self.btn_player_loop = QPushButton("🔁 Loop: " + ("On" if self.model.loop else "Off"), root)
+            self.btn_player_loop = QPushButton("Loop: " + ("On" if self.model.loop else "Off"), root)
             self.btn_player_loop.setToolTip("Toggle repeating playback loop")
             self._update_loop_btn_style()
             self.btn_player_loop.clicked.connect(self._on_player_loop_clicked)
 
-            self.btn_player_stop = QPushButton("⏹", root)
-            self.btn_player_stop.setFixedWidth(26)
+            self.btn_player_stop = QPushButton(root)
+            self.btn_player_stop.setIcon(ui_icon("player_stop", 11))
+            self.btn_player_stop.setIconSize(QSize(11, 11))
+            self.btn_player_stop.setFixedSize(26, 24)
+            self.btn_player_stop.setToolTip("Stop audio playback")
             self.btn_player_stop.setStyleSheet(
-                "QPushButton { background-color: #451216; color: #FCA5A5; "
-                "border: 1px solid #7F1D1D; border-radius: 4px; padding: 3px 0px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #5C181E; }"
+                "QPushButton { background-color: #2A2724; border: 1px solid #383430; "
+                "border-radius: 5px; padding: 2px; }"
+                "QPushButton:hover { background-color: #383430; }"
             )
             self.btn_player_stop.clicked.connect(self._on_player_stop_clicked)
 
@@ -901,7 +915,7 @@ class NodeItem(QGraphicsObject):
             act_row.addWidget(self.btn_player_stop)
 
             self.lbl_player_status = QLabel("Ready", root)
-            self.lbl_player_status.setStyleSheet("color: #8A8A8A; font-size: 10px;")
+            self.lbl_player_status.setStyleSheet("color: #9E9890; font-size: 10px;")
             self.lbl_player_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             act_row.addWidget(self.lbl_player_status, 1)
             lay.addLayout(act_row)
@@ -1161,6 +1175,7 @@ class NodeItem(QGraphicsObject):
                 fname = os.path.basename(self.model.file_path) if self.model.file_path else ""
                 if self.edit_player_file.text() != fname:
                     self.edit_player_file.setText(fname)
+                    self.edit_player_file.setCursorPosition(0)
             if self.btn_player_loop is not None:
                 self._update_loop_btn_style()
         finally:
@@ -1266,6 +1281,7 @@ class NodeItem(QGraphicsObject):
             self.model.file_path = path
             if self.edit_player_file is not None:
                 self.edit_player_file.setText(os.path.basename(path))
+                self.edit_player_file.setCursorPosition(0)
             self.canvas.workspace_modified.emit()
 
     def _on_player_play_clicked(self) -> None:
@@ -1296,18 +1312,18 @@ class NodeItem(QGraphicsObject):
         if self.btn_player_loop is None:
             return
         if self.model.loop:
-            self.btn_player_loop.setText("🔁 Loop: On")
+            self.btn_player_loop.setText("Loop: On")
             self.btn_player_loop.setStyleSheet(
-                "QPushButton { background-color: #2E5B36; color: #A7F3D0; font-weight: bold; "
-                "border: 1px solid #059669; border-radius: 4px; padding: 3px 6px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #3B7245; }"
+                "QPushButton { background-color: #1B2E24; color: #7EE0AC; font-weight: 600; "
+                "border: 1px solid #2F5E45; border-radius: 5px; padding: 4px 10px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #243D30; }"
             )
         else:
-            self.btn_player_loop.setText("🔁 Loop: Off")
+            self.btn_player_loop.setText("Loop: Off")
             self.btn_player_loop.setStyleSheet(
-                "QPushButton { background-color: #2D2D2D; color: #8A8A8A; "
-                "border: 1px solid #383838; border-radius: 4px; padding: 3px 6px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #383838; color: #EDEDED; }"
+                "QPushButton { background-color: #2A2724; color: #ACA69E; "
+                "border: 1px solid #383430; border-radius: 5px; padding: 4px 10px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #34302C; color: #F3EFEA; }"
             )
 
     def _on_player_stop_clicked(self) -> None:
@@ -1319,13 +1335,13 @@ class NodeItem(QGraphicsObject):
             return
         if self.btn_player_play:
             self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #D97706; color: #FFFFFF; font-weight: bold; "
-                "border: 1px solid #F59E0B; border-radius: 4px; padding: 3px 8px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #F59E0B; }"
+                "QPushButton { background-color: #F5A03B; color: #FFFFFF; font-weight: 600; "
+                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #FFB152; }"
             )
         if self.lbl_player_status:
             self.lbl_player_status.setText("Playing")
-            self.lbl_player_status.setStyleSheet("color: #4ADE80; font-size: 10px;")
+            self.lbl_player_status.setStyleSheet("color: #58B98D; font-size: 10px;")
 
     def _on_player_manager_progress(self, node_id: int, p: float) -> None:
         if node_id != self.model.id:
@@ -1333,47 +1349,47 @@ class NodeItem(QGraphicsObject):
         if self.lbl_player_status:
             pct = int(round(p * 100))
             self.lbl_player_status.setText(f"{pct}%")
-            self.lbl_player_status.setStyleSheet("color: #4ADE80; font-size: 10px;")
+            self.lbl_player_status.setStyleSheet("color: #58B98D; font-size: 10px;")
 
     def _on_player_manager_finished(self, node_id: int) -> None:
         if node_id != self.model.id:
             return
         if self.btn_player_play:
             self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #925808; color: #FFFFFF; font-weight: bold; "
-                "border: 1px solid #D97706; border-radius: 4px; padding: 3px 8px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #B45309; }"
+                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
+                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #F5A03B; }"
             )
         if self.lbl_player_status:
             self.lbl_player_status.setText("Finished")
-            self.lbl_player_status.setStyleSheet("color: #8A8A8A; font-size: 10px;")
+            self.lbl_player_status.setStyleSheet("color: #9E9890; font-size: 10px;")
 
     def _on_player_manager_stopped(self, node_id: int) -> None:
         if node_id != self.model.id:
             return
         if self.btn_player_play:
             self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #925808; color: #FFFFFF; font-weight: bold; "
-                "border: 1px solid #D97706; border-radius: 4px; padding: 3px 8px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #B45309; }"
+                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
+                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #F5A03B; }"
             )
         if self.lbl_player_status:
             self.lbl_player_status.setText("Stopped")
-            self.lbl_player_status.setStyleSheet("color: #8A8A8A; font-size: 10px;")
+            self.lbl_player_status.setStyleSheet("color: #9E9890; font-size: 10px;")
 
     def _on_player_manager_error(self, node_id: int, err: str) -> None:
         if node_id != self.model.id:
             return
         if self.btn_player_play:
             self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #925808; color: #FFFFFF; font-weight: bold; "
-                "border: 1px solid #D97706; border-radius: 4px; padding: 3px 8px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #B45309; }"
+                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
+                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #F5A03B; }"
             )
         if self.lbl_player_status:
             short_err = err if len(err) <= 24 else err[:22] + "..."
             self.lbl_player_status.setText(f"Err: {short_err}")
-            self.lbl_player_status.setStyleSheet("color: #F87171; font-size: 10px;")
+            self.lbl_player_status.setStyleSheet("color: #EA5852; font-size: 10px;")
 
     def set_meter(self, meter: Optional[NodeMeter]) -> None:
         if meter is None:
@@ -1382,10 +1398,9 @@ class NodeItem(QGraphicsObject):
         else:
             self._peak_l = min(1.0, max(0.0, meter.peak_left))
             self._peak_r = min(1.0, max(0.0, meter.peak_right))
-        self.update()
 
     def boundingRect(self) -> QRectF:
-        return QRectF(-2, -2, self._node_width() + 4, self._compute_height() + 4)
+        return QRectF(-8.0, -8.0, self._node_width() + 16.0, self._compute_height() + 16.0)
 
     def hoverMoveEvent(self, event) -> None:  # noqa: N802
         rdir = self._find_resize_direction(event.pos())
@@ -1519,109 +1534,103 @@ class NodeItem(QGraphicsObject):
 
         card_rect = QRectF(0, 0, w, h)
         card_path = QPainterPath()
-        card_path.addRoundedRect(card_rect, 8, 8)
+        card_path.addRoundedRect(card_rect, 10, 10)
         selected = self.isSelected()
+
+        # Soft outer amber glow halo when selected
+        if selected:
+            glow_base = QColor(NODE_SELECTED_BORDER)
+            for expand, alpha, pen_w in ((5.5, 22, 4.0), (3.2, 50, 3.0), (1.4, 110, 2.0)):
+                gc = QColor(glow_base.red(), glow_base.green(), glow_base.blue(), alpha)
+                painter.setPen(QPen(gc, pen_w))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRoundedRect(card_rect.adjusted(-expand, -expand, expand, expand), 10 + expand, 10 + expand)
+
         border_color = QColor(NODE_SELECTED_BORDER if selected else NODE_BORDER)
         if not self.model.device_available and not selected:
-            border_color = QColor("#EC5158")
+            border_color = QColor("#D9685F")
 
-        painter.setPen(QPen(border_color, 2.2 if selected else 1.1))
+        painter.setPen(QPen(border_color, 1.6 if selected else 1.0))
         painter.setBrush(QBrush(QColor(body_hex)))
-        painter.drawRoundedRect(card_rect, 8, 8)
+        painter.drawRoundedRect(card_rect, 10, 10)
 
-        # Header band + OneNote left section color stripe
+        # Clipped warm header surface
         painter.save()
         painter.setClipPath(card_path)
         painter.fillRect(QRectF(0, 0, w, HEADER_HEIGHT), QColor(header_hex))
-        painter.fillRect(QRectF(0, 0, 3.5, h), QColor(section_hex))
         painter.restore()
 
+        # Subtle header divider
         painter.setPen(QPen(QColor(COMFY_STROKE), 1.0))
-        painter.drawLine(QPointF(3.5, HEADER_HEIGHT), QPointF(w - 1, HEADER_HEIGHT))
+        painter.drawLine(QPointF(1.0, HEADER_HEIGHT), QPointF(w - 1.0, HEADER_HEIGHT))
 
-        # Collapse chevron + Colorful node icon + Title
-        painter.setPen(QColor(COMFY_TEXT_SECONDARY))
-        painter.setFont(QFont("Segoe UI", 9))
-        painter.drawText(
-            QRectF(6, 2, 16, HEADER_HEIGHT - 4),
-            Qt.AlignmentFlag.AlignCenter,
-            "▸" if self._collapsed else "▾",
-        )
+        # Subtle tinted circular badge + exact SVG node icon
+        badge_col = QColor(section_hex)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(badge_col.red(), badge_col.green(), badge_col.blue(), 38))
+        painter.drawEllipse(QRectF(10.0, (HEADER_HEIGHT - 22.0) / 2.0, 22.0, 22.0))
 
         draw_node_type_icon(
             painter,
-            QRectF(23.0, (HEADER_HEIGHT - 15.0) / 2.0, 15.0, 15.0),
+            QRectF(14.0, (HEADER_HEIGHT - 14.0) / 2.0, 14.0, 14.0),
             self.model.node_type,
         )
 
-        painter.setPen(QColor(COMFY_TEXT_PRIMARY if selected else "#EDEDED"))
+        # Title
+        painter.setPen(QColor(COMFY_TEXT_PRIMARY if selected else "#EAE6E0"))
         painter.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
         title = painter.fontMetrics().elidedText(
             f"#{self.model.id} {self.model.display_title()}",
             Qt.TextElideMode.ElideRight,
-            int(w - 62),
+            int(w - 66),
         )
         painter.drawText(
-            QRectF(42, 3, w - 62, HEADER_HEIGHT - 6),
+            QRectF(39, 2, w - 66, HEADER_HEIGHT - 4),
             Qt.AlignmentFlag.AlignVCenter,
             title,
         )
 
-        # Small active/muted/waiting status indicator pill on far right of header
+        # Glowing status indicator dot on right of header
         painter.setPen(Qt.PenStyle.NoPen)
         if self.model.muted or not self.model.device_available:
-            status_col = "#EC5158"
+            status_col = QColor("#D9685F")
         elif (
             self.model.node_type == NodeType.APP_CAPTURE
             and self.model.process_name.strip()
             and not self.model.pid
         ):
-            status_col = "#FFC114"
+            status_col = QColor("#DFB23B")
         else:
-            status_col = "#00C753"
-        painter.setBrush(QColor(status_col))
-        painter.drawEllipse(QPointF(w - 13.0, HEADER_HEIGHT / 2.0), 3.5, 3.5)
+            status_col = QColor("#58B98D")
+        dot_center = QPointF(w - 15.0, HEADER_HEIGHT / 2.0)
+        painter.setBrush(QColor(status_col.red(), status_col.green(), status_col.blue(), 55))
+        painter.drawEllipse(dot_center, 5.5, 5.5)
+        painter.setBrush(status_col)
+        painter.drawEllipse(dot_center, 3.0, 3.0)
 
-        # Port labels
-        label_font = QFont("Segoe UI", 8)
-        painter.setFont(label_font)
-        painter.setPen(QColor(COMFY_TEXT_SECONDARY))
-        for p in self.input_ports:
-            painter.drawText(
-                QRectF(12, p.y() - 9, 95, 18),
-                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                p.label,
-            )
-        for p in self.output_ports:
-            painter.drawText(
-                QRectF(w - 107, p.y() - 9, 95, 18),
-                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-                p.label,
-            )
+        # Port labels (shown for multi-port nodes like Mixer / Splitter; single-port nodes stay clean)
+        if self._is_multi_port():
+            label_font = QFont("Segoe UI", 8)
+            painter.setFont(label_font)
+            painter.setPen(QColor(COMFY_TEXT_SECONDARY))
+            for p in self.input_ports:
+                painter.drawText(
+                    QRectF(12, p.y() - 9, 95, 18),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                    p.label,
+                )
+            for p in self.output_ports:
+                painter.drawText(
+                    QRectF(w - 107, p.y() - 9, 95, 18),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+                    p.label,
+                )
 
-        # Mini stereo L/R signal meter at bottom (leave space on right for resize grip)
-        bar_w = max(40.0, w - 28.0)
-        bar_y = h - 11.0
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#1A1A1A"))
-        painter.drawRoundedRect(QRectF(10, bar_y, bar_w, 3), 1.5, 1.5)
-        painter.drawRoundedRect(QRectF(10, bar_y + 4, bar_w, 3), 1.5, 1.5)
-
-        if self._peak_l > 0.002:
-            col = "#EC5158" if self._peak_l > 0.92 else ("#FFC114" if self._peak_l > 0.72 else "#00C753")
-            painter.setBrush(QColor(col))
-            painter.drawRoundedRect(QRectF(10, bar_y, bar_w * self._peak_l, 3), 1.5, 1.5)
-        if self._peak_r > 0.002:
-            col = "#EC5158" if self._peak_r > 0.92 else ("#FFC114" if self._peak_r > 0.72 else "#00C753")
-            painter.setBrush(QColor(col))
-            painter.drawRoundedRect(QRectF(10, bar_y + 4, bar_w * self._peak_r, 3), 1.5, 1.5)
-
-        # ComfyUI-style subtle bottom-right resize grip when expanded
-        if not self._collapsed:
-            grip_col = "#E5E5E5" if (self._hovered_resize_dir or self._resizing_dir) else "#7A7A7A"
-            painter.setPen(QPen(QColor(grip_col), 1.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            for offset in (3.5, 6.5, 9.5):
-                painter.drawLine(QPointF(w - offset, h - 2.5), QPointF(w - 2.5, h - offset))
+        # Subtle resize grip only when hovered/resizing
+        if not self._collapsed and (self._hovered_resize_dir or self._resizing_dir):
+            painter.setPen(QPen(QColor("#8E877E"), 1.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            for offset in (4.5, 7.5, 10.5):
+                painter.drawLine(QPointF(w - offset, h - 3.5), QPointF(w - 3.5, h - offset))
 
     def itemChange(self, change, value):
         try:
@@ -1650,6 +1659,7 @@ class ConnectionItem(QGraphicsPathItem):
         self.dst_port = dst_port
         self._active_level = 0.0
         self._dash_offset = 0.0
+        self.setPen(QPen(Qt.GlobalColor.transparent, 7.0))
         self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         self.setZValue(1)
         self.rebuild_path()
@@ -1663,6 +1673,12 @@ class ConnectionItem(QGraphicsPathItem):
         self.setPath(path)
 
     def set_activity(self, level: float, dash_offset: float) -> None:
+        was_active = self._active_level > 0.003
+        is_active = level > 0.003
+        if not was_active and not is_active:
+            return
+        if was_active == is_active and abs(level - self._active_level) < 0.02:
+            return
         self._active_level = level
         self._dash_offset = dash_offset
         self.update()
@@ -1670,23 +1686,28 @@ class ConnectionItem(QGraphicsPathItem):
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.isSelected():
-            pen = QPen(QColor(WIRE_SELECTED_COLOR), 3.0)
-            painter.setPen(pen)
+            sel_pen = QPen(QColor(WIRE_SELECTED_COLOR), 2.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(sel_pen)
             painter.drawPath(self.path())
             return
 
         if self._active_level > 0.003:
-            base_pen = QPen(QColor("#234452"), 3.0)
-            painter.setPen(base_pen)
+            glow_col = QColor(WIRE_ACTIVE_COLOR)
+            glow_pen = QPen(
+                QColor(glow_col.red(), glow_col.green(), glow_col.blue(), 55),
+                4.8,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+            )
+            painter.setPen(glow_pen)
             painter.drawPath(self.path())
 
-            flow_pen = QPen(QColor(WIRE_ACTIVE_COLOR), 2.4, Qt.PenStyle.DashLine)
-            flow_pen.setDashPattern([8, 8])
-            flow_pen.setDashOffset(-self._dash_offset)
+            flow_pen = QPen(glow_col, 2.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             painter.setPen(flow_pen)
             painter.drawPath(self.path())
         else:
-            painter.setPen(QPen(QColor(WIRE_IDLE_COLOR), 2.2))
+            idle_pen = QPen(QColor(WIRE_IDLE_COLOR), 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            painter.setPen(idle_pen)
             painter.drawPath(self.path())
 
 
@@ -1944,7 +1965,8 @@ class NodeCanvas(QGraphicsView):
         self.setScene(self.scene_obj)
 
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.SmartViewportUpdate)
+        self.setOptimizationFlag(QGraphicsView.OptimizationFlag.DontSavePainterState, True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
@@ -1976,7 +1998,7 @@ class NodeCanvas(QGraphicsView):
         self.graph_changed.connect(self.workspace_modified.emit)
 
         self._anim_timer = QTimer(self)
-        self._anim_timer.setInterval(66)
+        self._anim_timer.setInterval(100)
         self._anim_timer.timeout.connect(self._tick_animation)
         self._anim_timer.start()
 
@@ -2119,23 +2141,32 @@ class NodeCanvas(QGraphicsView):
 
     # ----- Background Grid -----
 
+    def _dot_tile_brush(self) -> QBrush:
+        brush = getattr(self, "_cached_dot_brush", None)
+        if brush is None:
+            from PySide6.QtGui import QPixmap
+            step = 24
+            tile_sz = step * 5  # 120x120 tile reduces native brush tiling calls by 25x
+            tile = QPixmap(tile_sz, tile_sz)
+            tile.fill(QColor(CANVAS_BG))
+            p = QPainter(tile)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(CANVAS_GRID_MINOR))
+            for gx in range(0, tile_sz, step):
+                for gy in range(0, tile_sz, step):
+                    p.drawEllipse(QPointF(gx + 12.0, gy + 12.0), 1.0, 1.0)
+            p.end()
+            brush = QBrush(tile)
+            self._cached_dot_brush = brush
+        return brush
+
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
-        painter.fillRect(rect, QColor(CANVAS_BG))
-        minor = 24
-        major = minor * 5
-
-        left = int(rect.left()) - (int(rect.left()) % minor)
-        top = int(rect.top()) - (int(rect.top()) % minor)
-
-        minor_pen = QPen(QColor(CANVAS_GRID_MINOR), 1.0)
-        major_pen = QPen(QColor(CANVAS_GRID_MAJOR), 1.2)
-
-        for x in range(left, int(rect.right()) + minor, minor):
-            painter.setPen(major_pen if x % major == 0 else minor_pen)
-            painter.drawLine(x, int(rect.top()), x, int(rect.bottom()))
-        for y in range(top, int(rect.bottom()) + minor, minor):
-            painter.setPen(major_pen if y % major == 0 else minor_pen)
-            painter.drawLine(int(rect.left()), y, int(rect.right()), y)
+        lod = painter.worldTransform().m11()
+        if lod < 0.45:
+            painter.fillRect(rect, QColor(CANVAS_BG))
+            return
+        painter.fillRect(rect, self._dot_tile_brush())
 
     # ----- Direct / Undoable Operations -----
 

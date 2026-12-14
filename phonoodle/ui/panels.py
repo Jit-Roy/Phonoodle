@@ -6,8 +6,8 @@ import json
 import os
 from typing import Dict, List, Optional
 
-from PySide6.QtCore import QMimeData, QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QDrag, QFont, QPainter, QPen, QPixmap
+from PySide6.QtCore import QMimeData, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QDrag, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -106,6 +106,62 @@ class DraggablePaletteList(QListWidget):
         drag.exec(Qt.DropAction.CopyAction)
 
 
+class _PeakMeterWidget(QWidget):
+    """Sleek horizontal peak bar + right-aligned percentage label for BottomTelemetryPanel."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._value = 0
+        self.setFixedHeight(26)
+
+    def value(self) -> int:
+        return self._value
+
+    def setValue(self, val: int) -> None:
+        clamped = max(0, min(100, int(val)))
+        if clamped != self._value:
+            self._value = clamped
+            self.update()
+
+    def setFormat(self, _fmt: str) -> None:
+        pass
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = float(self.width())
+        h = float(self.height())
+        label_w = 40.0
+        bar_x = 8.0
+        bar_w = max(24.0, w - label_w - 18.0)
+        bar_h = 6.0
+        bar_y = (h - bar_h) * 0.5
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#23211E"))
+        p.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, bar_h), 3.0, 3.0)
+
+        if self._value > 0:
+            fill_w = max(4.0, bar_w * (float(self._value) / 100.0))
+            if self._value >= 86:
+                col = QColor("#D9685F")
+            elif self._value >= 65:
+                col = QColor("#DFB23B")
+            else:
+                col = QColor("#5AB875")
+            p.setBrush(col)
+            p.drawRoundedRect(QRectF(bar_x, bar_y, fill_w, bar_h), 3.0, 3.0)
+
+        p.setPen(QColor("#C8C2BA"))
+        p.setFont(QFont("Segoe UI", 9))
+        p.drawText(
+            QRectF(bar_x + bar_w + 8.0, 0.0, label_w, h),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            f"{self._value}%",
+        )
+        p.end()
+
+
 class LeftPalettePanel(QWidget):
     """Left sidebar: Devices, Running Applications, Source/Processing/Output node palette."""
 
@@ -116,17 +172,14 @@ class LeftPalettePanel(QWidget):
         super().__init__(parent)
         self.setObjectName("PanelBody")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(6)
+        layout.setContentsMargins(0, 8, 0, 4)
+        layout.setSpacing(4)
 
         hdr = QHBoxLayout()
-        hdr.setContentsMargins(2, 0, 0, 0)
+        hdr.setContentsMargins(14, 2, 8, 4)
         hdr.setSpacing(6)
-        lbl_icon = QLabel()
-        lbl_icon.setPixmap(ui_icon("palette", 16).pixmap(16, 16))
-        hdr.addWidget(lbl_icon)
         lbl_title = QLabel("Palette & Sources")
-        lbl_title.setStyleSheet("color: #FFFFFF; font-weight: 600;")
+        lbl_title.setStyleSheet("color: #EDE9E3; font-size: 13px; font-weight: 600;")
         hdr.addWidget(lbl_title)
         hdr.addStretch(1)
         self.btn_close = QToolButton(self)
@@ -140,40 +193,47 @@ class LeftPalettePanel(QWidget):
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("PaletteTabs")
-        self.tabs.setIconSize(QSize(13, 13))
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setExpanding(True)
         layout.addWidget(self.tabs)
 
         # Tab 1: Palette (Sources / Processing / Outputs)
         pal_widget = QWidget()
         pal_lay = QVBoxLayout(pal_widget)
+        pal_lay.setContentsMargins(4, 6, 4, 4)
         self.palette_list = DraggablePaletteList()
+        self.palette_list.setIconSize(QSize(18, 18))
         self._populate_palette()
         self.palette_list.itemDoubleClicked.connect(self._on_palette_activate)
         pal_lay.addWidget(self.palette_list)
-        self.tabs.addTab(pal_widget, ui_icon("tab_nodes", 15), "Nodes")
+        self.tabs.addTab(pal_widget, "Nodes")
 
         # Tab 2: Windows Audio Devices
         dev_widget = QWidget()
         dev_lay = QVBoxLayout(dev_widget)
+        dev_lay.setContentsMargins(4, 6, 4, 4)
         self.device_list = DraggablePaletteList()
+        self.device_list.setIconSize(QSize(18, 18))
         self.device_list.itemDoubleClicked.connect(self._on_device_activate)
         dev_lay.addWidget(self.device_list)
-        self.tabs.addTab(dev_widget, ui_icon("tab_devices", 15), "Devices")
+        self.tabs.addTab(dev_widget, "Devices")
 
         # Tab 3: Running Applications
         proc_widget = QWidget()
         proc_lay = QVBoxLayout(proc_widget)
+        proc_lay.setContentsMargins(8, 8, 8, 4)
         self.proc_filter = QLineEdit()
         self.proc_filter.setPlaceholderText("Filter applications / PID...")
         self.proc_filter.textChanged.connect(self._filter_processes)
         self.chk_audio_only = QCheckBox("Audio-producing sessions only")
         self.chk_audio_only.stateChanged.connect(lambda _: self._filter_processes())
         self.proc_list = DraggablePaletteList()
+        self.proc_list.setIconSize(QSize(18, 18))
         self.proc_list.itemDoubleClicked.connect(self._on_process_activate)
         proc_lay.addWidget(self.proc_filter)
         proc_lay.addWidget(self.chk_audio_only)
         proc_lay.addWidget(self.proc_list)
-        self.tabs.addTab(proc_widget, ui_icon("tab_apps", 15), "Apps")
+        self.tabs.addTab(proc_widget, "Apps")
 
         self._processes: List[ProcessInfo] = []
 
@@ -186,19 +246,22 @@ class LeftPalettePanel(QWidget):
                 ("PROCESSING NODES", NodeCategory.PROCESSING),
                 ("OUTPUT NODES", NodeCategory.OUTPUT),
             ]
-            for header, cat in sections:
+            for idx, (header, cat) in enumerate(sections):
                 h_item = QListWidgetItem(f"  {header}")
                 h_item.setFlags(Qt.ItemFlag.NoItemFlags)
-                h_item.setForeground(QColor("#6A6A6A"))
-                h_item.setBackground(QColor("#1A1A1A"))
+                h_item.setForeground(QColor("#7D7770"))
+                h_item.setBackground(QBrush(Qt.BrushStyle.NoBrush))
+                h_item.setSizeHint(QSize(0, 26 if idx == 0 else 30))
                 font = h_item.font()
                 font.setFamily("Segoe UI")
                 font.setPointSize(8)
+                font.setWeight(QFont.Weight.DemiBold)
                 h_item.setFont(font)
                 self.palette_list.addItem(h_item)
                 for nt, spec in NODE_SPECS.items():
                     if spec.category == cat:
-                        it = QListWidgetItem(node_type_icon(nt, 16), f"  {spec.title}")
+                        it = QListWidgetItem(node_type_icon(nt, 18), f" {spec.title}")
+                        it.setSizeHint(QSize(0, 30))
                         it.setData(Qt.ItemDataRole.UserRole, int(nt))
                         it.setData(
                             DraggablePaletteList.NODE_PAYLOAD_ROLE,
@@ -740,11 +803,13 @@ class BottomTelemetryPanel(QWidget):
 
         self.tabs = QTabWidget(self)
         self.tabs.setObjectName("BottomTerminalTabs")
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setExpanding(True)
         layout.addWidget(self.tabs)
 
         corner = QWidget(self)
         corner_lay = QHBoxLayout(corner)
-        corner_lay.setContentsMargins(0, 2, 4, 2)
+        corner_lay.setContentsMargins(0, 2, 6, 2)
         corner_lay.setSpacing(4)
         self.btn_close = QToolButton(corner)
         self.btn_close.setObjectName("TerminalCloseButton")
@@ -759,31 +824,46 @@ class BottomTelemetryPanel(QWidget):
         self.meter_table = QTableWidget(0, 4)
         self.meter_table.setHorizontalHeaderLabels(["Node", "Left Peak", "Right Peak", "XRUNs"])
         self.meter_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.tabs.addTab(self.meter_table, ui_icon("tab_meters", 15), "Meters")
+        self.meter_table.verticalHeader().setVisible(False)
+        self.meter_table.verticalHeader().setDefaultSectionSize(30)
+        self.meter_table.setShowGrid(False)
+        self.meter_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.meter_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.meter_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.tabs.addTab(self.meter_table, "Meters")
 
         # Tab 2: Active Connections
         self.conn_table = QTableWidget(0, 4)
         self.conn_table.setHorizontalHeaderLabels(["Source Node", "Out Port", "Dest Node", "In Port"])
         self.conn_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.tabs.addTab(self.conn_table, ui_icon("tab_connections", 15), "Active Connections")
+        self.conn_table.verticalHeader().setVisible(False)
+        self.conn_table.verticalHeader().setDefaultSectionSize(28)
+        self.conn_table.setShowGrid(False)
+        self.conn_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabs.addTab(self.conn_table, "Active Connections")
 
         # Tab 3: Engine & Device Status
         status_w = QWidget()
         s_lay = QVBoxLayout(status_w)
+        s_lay.setContentsMargins(10, 8, 10, 6)
         self.lbl_engine_summary = QLabel("Engine Stopped")
-        self.lbl_engine_summary.setStyleSheet("color: #EAEAEA; font-weight: 600;")
+        self.lbl_engine_summary.setStyleSheet("color: #EAE6E0; font-weight: 600;")
         self.device_status_table = QTableWidget(0, 4)
         self.device_status_table.setHorizontalHeaderLabels(["Device Name", "Direction", "Rate", "Kind"])
         self.device_status_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.device_status_table.verticalHeader().setVisible(False)
+        self.device_status_table.verticalHeader().setDefaultSectionSize(28)
+        self.device_status_table.setShowGrid(False)
+        self.device_status_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         s_lay.addWidget(self.lbl_engine_summary)
         s_lay.addWidget(self.device_status_table)
-        self.tabs.addTab(status_w, ui_icon("tab_engine", 15), "Engine && Devices")
+        self.tabs.addTab(status_w, "Engine && Devices")
 
         # Tab 4: Logs
         self.log_console = QPlainTextEdit()
         self.log_console.setReadOnly(True)
         self.log_console.setMaximumBlockCount(400)
-        self.tabs.addTab(self.log_console, ui_icon("tab_logs", 15), "Logs")
+        self.tabs.addTab(self.log_console, "Logs")
 
     def append_log(self, level: str, text: str) -> None:
         self.log_console.appendPlainText(f"[{level}] {text}")
@@ -821,12 +901,14 @@ class BottomTelemetryPanel(QWidget):
 
     def update_telemetry(self, stats: EngineStats, nodes: Dict[int, NodeModel], meters: Dict[int, NodeMeter]) -> None:
         state = "RUNNING" if stats.running else "STOPPED"
-        self.lbl_engine_summary.setText(
+        summary_text = (
             f"State: {state} | {stats.sample_rate} Hz / {stats.block_frames} frames | "
             f"Nodes: {stats.active_nodes} | Links: {stats.active_connections} | "
             f"CPU: {stats.cpu_load_percent:.2f}% | XRUNs: {stats.total_xruns} | "
             f"Virtual Endpoints: {stats.virtual_endpoints}"
         )
+        if self.lbl_engine_summary.text() != summary_text:
+            self.lbl_engine_summary.setText(summary_text)
 
         ordered = sorted(nodes.values(), key=lambda n: n.id)
         if self.meter_table.rowCount() != len(ordered):
@@ -834,10 +916,10 @@ class BottomTelemetryPanel(QWidget):
             for row, n in enumerate(ordered):
                 self.meter_table.setItem(row, 0, QTableWidgetItem(f"#{n.id} {n.display_title()}"))
                 for col in (1, 2):
-                    bar = QProgressBar()
-                    bar.setRange(0, 100)
-                    self.meter_table.setCellWidget(row, col, bar)
-                self.meter_table.setItem(row, 3, QTableWidgetItem("0"))
+                    self.meter_table.setCellWidget(row, col, _PeakMeterWidget())
+                xrun_it = QTableWidgetItem("0")
+                xrun_it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.meter_table.setItem(row, 3, xrun_it)
 
         for row, n in enumerate(ordered):
             m = meters.get(n.id)
@@ -847,18 +929,17 @@ class BottomTelemetryPanel(QWidget):
                 self.meter_table.setItem(row, 0, QTableWidgetItem(desired_name))
             for col, val in ((1, m.peak_left if m else 0.0), (2, m.peak_right if m else 0.0)):
                 bar = self.meter_table.cellWidget(row, col)
-                if not isinstance(bar, QProgressBar):
-                    bar = QProgressBar()
-                    bar.setRange(0, 100)
+                if not isinstance(bar, _PeakMeterWidget):
+                    bar = _PeakMeterWidget()
                     self.meter_table.setCellWidget(row, col, bar)
                 pct = int(min(100, max(0, val * 100)))
-                if bar.value() != pct:
-                    bar.setValue(pct)
-                    bar.setFormat(f"{pct}%")
+                bar.setValue(pct)
             xrun_item = self.meter_table.item(row, 3)
             xrun_text = str(m.xruns if m else 0)
             if xrun_item is None:
-                self.meter_table.setItem(row, 3, QTableWidgetItem(xrun_text))
+                xrun_it = QTableWidgetItem(xrun_text)
+                xrun_it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.meter_table.setItem(row, 3, xrun_it)
             elif xrun_item.text() != xrun_text:
                 xrun_item.setText(xrun_text)
 

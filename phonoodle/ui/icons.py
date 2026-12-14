@@ -1,9 +1,11 @@
-"""Colorful vector icon system for Phonoodle Studio."""
+"""SVG vector icon system for Phonoodle Studio."""
 
 from __future__ import annotations
 
+import sys
 from functools import lru_cache
-from typing import Callable, Dict
+from pathlib import Path
+from typing import Callable, Dict, Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -15,24 +17,50 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
-    QPolygonF,
 )
+from PySide6.QtSvg import QSvgRenderer
 
 from phonoodle.engine_bridge import DataFlow, NodeType
-from phonoodle.ui.theme import (
-    NODE_ACCENT_COLORS,
-    ONENOTE_BRAND_LAVENDER,
-    ONENOTE_BRAND_PLUM,
-    ONENOTE_BRAND_PURPLE,
-    ONENOTE_BRAND_VIOLET,
-)
+from phonoodle.ui.theme import NODE_ACCENT_COLORS
 
 
-def _pen(color: str, width: float = 1.6) -> QPen:
-    pen = QPen(QColor(color), width)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    return pen
+def _icons_root() -> Path:
+    candidates = []
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(meipass) / "assets" / "icons")
+        candidates.append(Path(sys.executable).resolve().parent / "assets" / "icons")
+    candidates.append(Path(__file__).resolve().parent.parent.parent / "assets" / "icons")
+    for c in candidates:
+        if c.is_dir():
+            return c
+    return candidates[-1]
+
+
+def svg_icon_path(rel_path: str) -> str:
+    """Return forward-slash absolute path to an icon SVG inside assets/icons/."""
+    p = _icons_root() / rel_path
+    return str(p).replace("\\", "/")
+
+
+@lru_cache(maxsize=64)
+def _svg_renderer(rel_path: str) -> Optional[QSvgRenderer]:
+    p = _icons_root() / rel_path
+    if not p.is_file():
+        return None
+    renderer = QSvgRenderer(str(p))
+    if not renderer.isValid():
+        return None
+    return renderer
+
+
+def _render_svg_to_painter(p: QPainter, rect: QRectF, rel_path: str) -> bool:
+    renderer = _svg_renderer(rel_path)
+    if renderer is None:
+        return False
+    renderer.render(p, rect)
+    return True
 
 
 def _render_icon(draw_fn: Callable[[QPainter, QRectF], None], size: int = 18) -> QIcon:
@@ -51,6 +79,8 @@ def _render_icon(draw_fn: Callable[[QPainter, QRectF], None], size: int = 18) ->
 
 
 def _draw_app_brand(p: QPainter, r: QRectF) -> None:
+    if _render_svg_to_painter(p, r, "app_icon.svg"):
+        return
     p.save()
     try:
         side = min(r.width(), r.height())
@@ -63,7 +93,6 @@ def _draw_app_brand(p: QPainter, r: QRectF) -> None:
         p.scale(scale, scale)
         p.translate(-128.0, -128.0)
 
-        # Transparent disc with warm amber-to-red gradient ring
         g_ring = QLinearGradient(14.0, 200.0, 242.0, 56.0)
         g_ring.setColorAt(0.0, QColor("#FFC400"))
         g_ring.setColorAt(0.5, QColor("#FF7A00"))
@@ -73,578 +102,138 @@ def _draw_app_brand(p: QPainter, r: QRectF) -> None:
         p.setPen(ring_pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(QPointF(128.0, 128.0), 109.5, 109.5)
-
-        # Centered routing motif inside the ring
-        p.translate(128.0, 128.0)
-        p.scale(0.9, 0.9)
-        p.translate(-128.5, -112.0)
-
-        def _grad(x1: float, y1: float, x2: float, y2: float, c0: str, c1: str) -> QLinearGradient:
-            g = QLinearGradient(x1, y1, x2, y2)
-            g.setColorAt(0.0, QColor(c0))
-            g.setColorAt(1.0, QColor(c1))
-            return g
-
-        g_w1 = _grad(38.0, 50.0, 122.0, 112.0, "#FFD000", "#FF9500")
-        g_w2 = _grad(38.0, 112.0, 122.0, 112.0, "#FF9A00", "#FF5A1F")
-        g_w3 = _grad(38.0, 174.0, 122.0, 112.0, "#FF4B2E", "#D4151F")
-        g_wv = _grad(122.0, 112.0, 220.0, 112.0, "#FF7A00", "#E8262D")
-
-        def _branch_pen(grad: QLinearGradient, width: float = 10.0) -> QPen:
-            pen = QPen(QBrush(grad), width)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            return pen
-
-        path1 = QPainterPath(QPointF(62.0, 62.0))
-        path1.cubicTo(QPointF(92.0, 62.0), QPointF(92.0, 112.0), QPointF(122.0, 112.0))
-        p.setPen(_branch_pen(g_w1))
-        p.drawPath(path1)
-
-        p.setPen(_branch_pen(g_w2))
-        p.drawLine(QPointF(62.0, 112.0), QPointF(122.0, 112.0))
-
-        path3 = QPainterPath(QPointF(62.0, 162.0))
-        path3.cubicTo(QPointF(92.0, 162.0), QPointF(92.0, 112.0), QPointF(122.0, 112.0))
-        p.setPen(_branch_pen(g_w3))
-        p.drawPath(path3)
-
-        wave = QPainterPath(QPointF(122.0, 112.0))
-        wave.cubicTo(QPointF(130.0, 80.0), QPointF(146.0, 80.0), QPointF(154.0, 112.0))
-        wave.cubicTo(QPointF(162.0, 144.0), QPointF(178.0, 144.0), QPointF(186.0, 112.0))
-        wave.lineTo(QPointF(194.0, 112.0))
-        p.setPen(_branch_pen(g_wv))
-        p.drawPath(wave)
-
-        p.setPen(Qt.PenStyle.NoPen)
-        for cy_pt, grad in ((62.0, g_w1), (112.0, g_w2), (162.0, g_w3)):
-            p.setBrush(QBrush(grad))
-            p.drawEllipse(QPointF(50.0, cy_pt), 14.0, 14.0)
-
-        p.setBrush(QColor("#FF7A00"))
-        p.drawEllipse(QPointF(122.0, 112.0), 10.0, 10.0)
-
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(_branch_pen(g_wv, 6.5))
-        p.drawEllipse(QPointF(206.0, 112.0), 12.0, 12.0)
     finally:
         p.restore()
 
 
-def _draw_section_tab(p: QPainter, r: QRectF, color_hex: str, running: bool = False) -> None:
-    w, h = r.width(), r.height()
-    col = QColor(color_hex)
-    p.setPen(Qt.PenStyle.NoPen)
-    # Soft card sheet
-    p.setBrush(QColor("#242424"))
-    p.drawRoundedRect(QRectF(w * 0.16, h * 0.16, w * 0.72, h * 0.70), 2.5, 2.5)
-    # Left colorful OneNote binder stripe
-    p.setBrush(col)
-    p.drawRoundedRect(QRectF(w * 0.14, h * 0.16, w * 0.20, h * 0.70), 2.0, 2.0)
-    # Top bookmark dot / accent bar
-    p.setBrush(col.lighter(120))
-    p.drawRoundedRect(QRectF(w * 0.42, h * 0.34, w * 0.34, h * 0.12), 1.0, 1.0)
-    p.setBrush(QColor("#BCBCBC"))
-    p.drawRoundedRect(QRectF(w * 0.42, h * 0.54, w * 0.26, h * 0.10), 1.0, 1.0)
-    if running:
-        p.setPen(_pen("#1B1B1C", max(1.2, w * 0.08)))
-        p.setBrush(QColor("#00C753"))
-        p.drawEllipse(QRectF(w * 0.56, h * 0.56, w * 0.34, h * 0.34))
+_NODE_SVG_MAP: Dict[NodeType, str] = {
+    NodeType.APP_CAPTURE: "nodes/app_capture.svg",
+    NodeType.SYSTEM_CAPTURE: "nodes/system_capture.svg",
+    NodeType.MIC_INPUT: "nodes/mic_input.svg",
+    NodeType.VIRTUAL_INPUT: "nodes/virtual_input.svg",
+    NodeType.AUDIO_PLAYER: "nodes/audio_player.svg",
+    NodeType.VOLUME: "nodes/volume.svg",
+    NodeType.GAIN: "nodes/gain.svg",
+    NodeType.MIXER: "nodes/mixer.svg",
+    NodeType.SPLITTER: "nodes/splitter.svg",
+    NodeType.MUTE: "nodes/mute.svg",
+    NodeType.STEREO_TO_MONO: "nodes/stereo_to_mono.svg",
+    NodeType.MONO_TO_STEREO: "nodes/mono_to_stereo.svg",
+    NodeType.CHANNEL_MAP: "nodes/channel_map.svg",
+    NodeType.EQUALIZER: "nodes/equalizer.svg",
+    NodeType.SPEAKER_OUTPUT: "nodes/speaker_output.svg",
+    NodeType.VIRTUAL_OUTPUT: "nodes/virtual_output.svg",
+    NodeType.FILE_RECORDING: "nodes/file_recording.svg",
+}
 
 
-def _draw_new_doc(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#0088F0"))
-    p.drawRoundedRect(QRectF(w * 0.18, h * 0.12, w * 0.56, h * 0.74), 2.5, 2.5)
-    p.setBrush(QColor("#8AA8E4"))
-    p.drawRoundedRect(QRectF(w * 0.26, h * 0.28, w * 0.32, h * 0.10), 1.0, 1.0)
-    p.setBrush(QColor("#00C753"))
-    p.drawEllipse(QRectF(w * 0.50, h * 0.48, w * 0.40, h * 0.40))
-    p.setPen(_pen("#FFFFFF", max(1.3, w * 0.09)))
-    p.drawLine(QPointF(w * 0.70, h * 0.56), QPointF(w * 0.70, h * 0.80))
-    p.drawLine(QPointF(w * 0.58, h * 0.68), QPointF(w * 0.82, h * 0.68))
+_UI_SVG_MAP: Dict[str, str] = {
+    "app_brand": "app_icon.svg",
+    "new_workflow": "ui/new_workflow.svg",
+    "open_file": "ui/folder.svg",
+    "save_file": "ui/save_file.svg",
+    "save_as": "ui/save_as.svg",
+    "undo": "ui/undo.svg",
+    "redo": "ui/redo.svg",
+    "refresh": "ui/refresh.svg",
+    "play": "ui/play_btn.svg",
+    "stop": "ui/stop_btn.svg",
+    "play_btn": "ui/play_btn.svg",
+    "stop_btn": "ui/stop_btn.svg",
+    "player_play": "ui/player_play.svg",
+    "player_stop": "ui/player_stop.svg",
+    "folder": "ui/folder.svg",
+    "chevron_down": "ui/chevron_down.svg",
+    "select_all": "ui/select_all.svg",
+    "group": "ui/group.svg",
+    "delete": "ui/delete.svg",
+    "zoom_in": "ui/zoom_in.svg",
+    "zoom_out": "ui/zoom_out.svg",
+    "zoom_fit": "ui/zoom_fit.svg",
+    "terminal": "ui/terminal.svg",
+    "palette": "ui/palette.svg",
+}
 
 
-def _draw_open_folder(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#F6630D"))
-    p.drawRoundedRect(QRectF(w * 0.12, h * 0.22, w * 0.36, h * 0.22), 2.0, 2.0)
-    p.setBrush(QColor("#FFC114"))
-    p.drawRoundedRect(QRectF(w * 0.12, h * 0.32, w * 0.76, h * 0.48), 2.5, 2.5)
-    p.setBrush(QColor("#FFD869"))
-    p.drawRoundedRect(QRectF(w * 0.18, h * 0.42, w * 0.64, h * 0.34), 2.0, 2.0)
-
-
-def _draw_save(p: QPainter, r: QRectF, accent: str = "#0088F0") -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(accent))
-    p.drawRoundedRect(QRectF(w * 0.14, h * 0.14, w * 0.72, h * 0.72), 2.5, 2.5)
-    p.setBrush(QColor("#E8F2FF"))
-    p.drawRoundedRect(QRectF(w * 0.28, h * 0.14, w * 0.38, h * 0.26), 1.0, 1.0)
-    p.setBrush(QColor("#1E1E1E"))
-    p.drawRoundedRect(QRectF(w * 0.50, h * 0.17, w * 0.09, h * 0.18), 0.8, 0.8)
-    p.setBrush(QColor("#FFC114"))
-    p.drawRoundedRect(QRectF(w * 0.25, h * 0.54, w * 0.50, h * 0.28), 1.5, 1.5)
-
-
-def _draw_save_as(p: QPainter, r: QRectF) -> None:
-    _draw_save(p, r, "#A071EE")
-
-
-def _draw_undo(p: QPainter, r: QRectF, mirror: bool = False) -> None:
-    w, h = r.width(), r.height()
-    p.save()
-    if mirror:
-        p.translate(w, 0.0)
-        p.scale(-1.0, 1.0)
-    color = "#32A6FF" if mirror else "#FFC114"
-    p.setPen(_pen(color, max(1.6, w * 0.11)))
-    path = QPainterPath(QPointF(w * 0.28, h * 0.40))
-    path.cubicTo(
-        QPointF(w * 0.55, h * 0.24),
-        QPointF(w * 0.82, h * 0.38),
-        QPointF(w * 0.76, h * 0.70),
-    )
-    p.drawPath(path)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawPolygon(
-        QPolygonF([
-            QPointF(w * 0.18, h * 0.42),
-            QPointF(w * 0.40, h * 0.22),
-            QPointF(w * 0.42, h * 0.54),
-        ])
-    )
-    p.restore()
-
-
-def _draw_refresh(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    arc = QRectF(w * 0.18, h * 0.18, w * 0.64, h * 0.64)
-    p.setPen(_pen("#1EC3B4", max(1.6, w * 0.11)))
-    p.drawArc(arc, 35 * 16, 130 * 16)
-    p.setPen(_pen("#00CCF9", max(1.6, w * 0.11)))
-    p.drawArc(arc, 215 * 16, 130 * 16)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#1EC3B4"))
-    p.drawPolygon(QPolygonF([
-        QPointF(w * 0.84, h * 0.38),
-        QPointF(w * 0.64, h * 0.34),
-        QPointF(w * 0.78, h * 0.18),
-    ]))
-    p.setBrush(QColor("#00CCF9"))
-    p.drawPolygon(QPolygonF([
-        QPointF(w * 0.16, h * 0.62),
-        QPointF(w * 0.36, h * 0.66),
-        QPointF(w * 0.22, h * 0.82),
-    ]))
-
-
-def _draw_play(p: QPainter, r: QRectF, color: str = "#00C753") -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawPolygon(QPolygonF([
-        QPointF(w * 0.26, h * 0.18),
-        QPointF(w * 0.82, h * 0.50),
-        QPointF(w * 0.26, h * 0.82),
-    ]))
-
-
-def _draw_stop(p: QPainter, r: QRectF, color: str = "#EC5158") -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawRoundedRect(QRectF(w * 0.24, h * 0.24, w * 0.52, h * 0.52), 2.2, 2.2)
-
-
-def _draw_select_all(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(QPen(QColor("#A071EE"), max(1.3, w * 0.08), Qt.PenStyle.DashLine))
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawRoundedRect(QRectF(w * 0.16, h * 0.16, w * 0.68, h * 0.68), 2.0, 2.0)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#00CCF9"))
-    p.drawRoundedRect(QRectF(w * 0.30, h * 0.30, w * 0.40, h * 0.40), 1.5, 1.5)
-
-
-def _draw_group(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(_pen("#7D7DF2", max(1.4, w * 0.09)))
-    p.setBrush(QColor(125, 125, 242, 40))
-    p.drawRoundedRect(QRectF(w * 0.14, h * 0.14, w * 0.72, h * 0.72), 3.0, 3.0)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#0088F0"))
-    p.drawRoundedRect(QRectF(w * 0.24, h * 0.28, w * 0.22, h * 0.22), 1.5, 1.5)
-    p.setBrush(QColor("#00C753"))
-    p.drawRoundedRect(QRectF(w * 0.54, h * 0.50, w * 0.22, h * 0.22), 1.5, 1.5)
-
-
-def _draw_delete(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(_pen("#EC5158", max(1.4, w * 0.09)))
-    p.drawLine(QPointF(w * 0.22, h * 0.28), QPointF(w * 0.78, h * 0.28))
-    p.drawLine(QPointF(w * 0.38, h * 0.18), QPointF(w * 0.62, h * 0.18))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#E45383"))
-    p.drawRoundedRect(QRectF(w * 0.28, h * 0.34, w * 0.44, h * 0.48), 2.0, 2.0)
-    p.setPen(_pen("#1B1B1B", max(1.1, w * 0.07)))
-    p.drawLine(QPointF(w * 0.42, h * 0.44), QPointF(w * 0.42, h * 0.72))
-    p.drawLine(QPointF(w * 0.58, h * 0.44), QPointF(w * 0.58, h * 0.72))
-
-
-def _draw_zoom(p: QPainter, r: QRectF, mode: str) -> None:
-    w, h = r.width(), r.height()
-    col = "#00CCF9" if mode == "in" else ("#FFC114" if mode == "out" else "#B49EDE")
-    p.setPen(_pen(col, max(1.4, w * 0.09)))
-    p.drawEllipse(QRectF(w * 0.18, h * 0.18, w * 0.46, h * 0.46))
-    p.drawLine(QPointF(w * 0.58, h * 0.58), QPointF(w * 0.82, h * 0.82))
-    if mode in ("in", "out"):
-        p.drawLine(QPointF(w * 0.31, h * 0.41), QPointF(w * 0.51, h * 0.41))
-    if mode == "in":
-        p.drawLine(QPointF(w * 0.41, h * 0.31), QPointF(w * 0.41, h * 0.51))
-
-
-def _draw_terminal(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#242424"))
-    p.drawRoundedRect(QRectF(w * 0.10, h * 0.18, w * 0.80, h * 0.64), 2.5, 2.5)
-    p.setPen(_pen("#00CCF9", max(1.4, w * 0.09)))
-    p.drawLine(QPointF(w * 0.24, h * 0.36), QPointF(w * 0.40, h * 0.50))
-    p.drawLine(QPointF(w * 0.40, h * 0.50), QPointF(w * 0.24, h * 0.64))
-    p.setPen(_pen("#00C753", max(1.4, w * 0.09)))
-    p.drawLine(QPointF(w * 0.50, h * 0.64), QPointF(w * 0.74, h * 0.64))
-
-
-def _draw_palette(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    for y_rel, col in ((0.18, "#32A6FF"), (0.42, "#A071EE"), (0.66, "#00C753")):
-        p.setBrush(QColor(col))
-        p.drawRoundedRect(QRectF(w * 0.16, h * y_rel, w * 0.22, h * 0.16), 1.5, 1.5)
-        p.setBrush(QColor("#C8C8C8"))
-        p.drawRoundedRect(QRectF(w * 0.44, h * (y_rel + 0.02), w * 0.40, h * 0.12), 1.5, 1.5)
-
-
-def _draw_tab_nodes(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(_pen("#B49EDE", max(1.2, w * 0.08)))
-    p.drawLine(QPointF(w * 0.28, h * 0.30), QPointF(w * 0.70, h * 0.50))
-    p.drawLine(QPointF(w * 0.28, h * 0.70), QPointF(w * 0.70, h * 0.50))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#32A6FF"))
-    p.drawEllipse(QRectF(w * 0.14, h * 0.18, w * 0.24, h * 0.24))
-    p.setBrush(QColor("#A071EE"))
-    p.drawEllipse(QRectF(w * 0.14, h * 0.58, w * 0.24, h * 0.24))
-    p.setBrush(QColor("#00C753"))
-    p.drawEllipse(QRectF(w * 0.60, h * 0.38, w * 0.26, h * 0.26))
-
-
-def _draw_tab_devices(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#1EC3B4"))
-    p.drawRoundedRect(QRectF(w * 0.16, h * 0.22, w * 0.34, h * 0.56), 2.5, 2.5)
-    p.setBrush(QColor("#FFC114"))
-    p.drawEllipse(QRectF(w * 0.24, h * 0.46, w * 0.18, h * 0.18))
-    p.setPen(_pen("#32A6FF", max(1.3, w * 0.08)))
-    p.drawArc(QRectF(w * 0.44, h * 0.30, w * 0.34, h * 0.40), -55 * 16, 110 * 16)
-    p.drawArc(QRectF(w * 0.52, h * 0.20, w * 0.36, h * 0.60), -50 * 16, 100 * 16)
-
-
-def _draw_tab_apps(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#6462E4"))
-    p.drawRoundedRect(QRectF(w * 0.14, h * 0.16, w * 0.72, h * 0.68), 2.5, 2.5)
-    p.setBrush(QColor("#A071EE"))
-    p.drawRoundedRect(QRectF(w * 0.14, h * 0.16, w * 0.72, h * 0.18), 2.0, 2.0)
-    p.setBrush(QColor("#FFC114"))
-    p.drawEllipse(QRectF(w * 0.34, h * 0.58, w * 0.18, h * 0.16))
-    p.setPen(_pen("#FFC114", max(1.4, w * 0.08)))
-    p.drawLine(QPointF(w * 0.50, h * 0.64), QPointF(w * 0.50, h * 0.38))
-    p.drawLine(QPointF(w * 0.50, h * 0.38), QPointF(w * 0.66, h * 0.44))
-
-
-def _draw_tab_meters(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    for x_rel, top_rel, col in (
-        (0.18, 0.46, "#00C753"),
-        (0.38, 0.24, "#1EC3B4"),
-        (0.58, 0.34, "#FFC114"),
-        (0.76, 0.18, "#EC5158"),
-    ):
-        p.setBrush(QColor(col))
-        p.drawRoundedRect(QRectF(w * x_rel, h * top_rel, w * 0.14, h * (0.86 - top_rel)), 1.5, 1.5)
-
-
-def _draw_tab_connections(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(_pen("#00CCF9", max(1.5, w * 0.09)))
-    path = QPainterPath(QPointF(w * 0.22, h * 0.32))
-    path.cubicTo(QPointF(w * 0.55, h * 0.32), QPointF(w * 0.45, h * 0.68), QPointF(w * 0.78, h * 0.68))
-    p.drawPath(path)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#32A6FF"))
-    p.drawEllipse(QRectF(w * 0.12, h * 0.22, w * 0.20, h * 0.20))
-    p.setBrush(QColor("#00C753"))
-    p.drawEllipse(QRectF(w * 0.68, h * 0.58, w * 0.20, h * 0.20))
-
-
-def _draw_tab_engine(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#A071EE"))
-    p.drawRoundedRect(QRectF(w * 0.24, h * 0.24, w * 0.52, h * 0.52), 2.5, 2.5)
-    p.setBrush(QColor("#FFC114"))
-    p.drawEllipse(QRectF(w * 0.38, h * 0.38, w * 0.24, h * 0.24))
-    p.setPen(_pen("#1EC3B4", max(1.2, w * 0.07)))
-    for pos in (0.36, 0.64):
-        p.drawLine(QPointF(w * pos, h * 0.12), QPointF(w * pos, h * 0.22))
-        p.drawLine(QPointF(w * pos, h * 0.78), QPointF(w * pos, h * 0.88))
-        p.drawLine(QPointF(w * 0.12, h * pos), QPointF(w * 0.22, h * pos))
-        p.drawLine(QPointF(w * 0.78, h * pos), QPointF(w * 0.88, h * pos))
-
-
-def _draw_tab_logs(p: QPainter, r: QRectF) -> None:
-    w, h = r.width(), r.height()
-    p.setPen(Qt.PenStyle.NoPen)
-    for y_rel, w_rel, col in (
-        (0.24, 0.68, "#00CCF9"),
-        (0.46, 0.52, "#B49EDE"),
-        (0.68, 0.62, "#7EC400"),
-    ):
-        p.setBrush(QColor(col))
-        p.drawRoundedRect(QRectF(w * 0.16, h * y_rel, w * w_rel, h * 0.13), 1.5, 1.5)
+@lru_cache(maxsize=32)
+def _node_svg_pixmap(node_type: NodeType, px_size: int = 48) -> Optional[QPixmap]:
+    """Pre-render a node SVG icon into a cached HiDPI QPixmap for fast canvas painting."""
+    rel = _NODE_SVG_MAP.get(node_type)
+    if not rel:
+        return None
+    renderer = _svg_renderer(rel)
+    if renderer is None:
+        return None
+    pm = QPixmap(px_size, px_size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    renderer.render(p, QRectF(0.0, 0.0, float(px_size), float(px_size)))
+    p.end()
+    return pm
 
 
 def draw_node_type_icon(p: QPainter, rect: QRectF, node_type: NodeType) -> None:
-    """Draw a miniature colorful vector badge representing ``node_type`` inside ``rect``."""
-    x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
-    accent = NODE_ACCENT_COLORS.get(node_type, ONENOTE_BRAND_VIOLET)
+    """Render the cached SVG pixmap icon for ``node_type`` inside ``rect``."""
+    pm = _node_svg_pixmap(node_type, 48)
+    if pm is not None:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        p.drawPixmap(rect, pm, QRectF(0.0, 0.0, float(pm.width()), float(pm.height())))
+        p.restore()
+        return
+
+    # Minimal geometric fallback if an SVG file is missing
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-    if node_type == NodeType.APP_CAPTURE:
-        # App window in accent + white play arrow
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawRoundedRect(QRectF(x + w * 0.10, y + h * 0.16, w * 0.80, h * 0.68), 2.5, 2.5)
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawPolygon(QPolygonF([
-            QPointF(x + w * 0.38, y + h * 0.36),
-            QPointF(x + w * 0.74, y + h * 0.50),
-            QPointF(x + w * 0.38, y + h * 0.64),
-        ]))
-
-    elif node_type == NodeType.SYSTEM_CAPTURE:
-        # Monitor in accent + white waveform bars
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawRoundedRect(QRectF(x + w * 0.12, y + h * 0.16, w * 0.76, h * 0.52), 2.0, 2.0)
-        p.drawRoundedRect(QRectF(x + w * 0.38, y + h * 0.68, w * 0.24, h * 0.14), 1.0, 1.0)
-        p.setBrush(QColor("#FFFFFF"))
-        for xr, top in ((0.24, 0.42), (0.40, 0.30), (0.56, 0.38), (0.72, 0.28)):
-            p.drawRoundedRect(QRectF(x + w * xr, y + h * top, w * 0.10, h * (0.56 - top)), 1.0, 1.0)
-
-    elif node_type in (NodeType.MIC_INPUT, NodeType.VIRTUAL_INPUT):
-        # Microphone capsule in accent + white stand/arc
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawRoundedRect(QRectF(x + w * 0.36, y + h * 0.14, w * 0.28, h * 0.44), 3.0, 3.0)
-        p.setPen(_pen("#FFFFFF", max(1.3, w * 0.08)))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawArc(QRectF(x + w * 0.24, y + h * 0.28, w * 0.52, h * 0.42), 180 * 16, 180 * 16)
-        p.drawLine(QPointF(x + w * 0.50, y + h * 0.70), QPointF(x + w * 0.50, y + h * 0.84))
-        p.drawLine(QPointF(x + w * 0.34, y + h * 0.84), QPointF(x + w * 0.66, y + h * 0.84))
-
-    elif node_type == NodeType.AUDIO_PLAYER:
-        # Clean audio file card with centered play triangle
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawRoundedRect(QRectF(x + w * 0.14, y + h * 0.14, w * 0.72, h * 0.72), 3.0, 3.0)
-        p.setBrush(QColor("#FFFFFF"))
-        tri = QPolygonF([
-            QPointF(x + w * 0.38, y + h * 0.30),
-            QPointF(x + w * 0.72, y + h * 0.50),
-            QPointF(x + w * 0.38, y + h * 0.70),
-        ])
-        p.drawPolygon(tri)
-
-    elif node_type == NodeType.VOLUME:
-        # Speaker shape in accent + white arc waves
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawPolygon(QPolygonF([
-            QPointF(x + w * 0.14, y + h * 0.38),
-            QPointF(x + w * 0.32, y + h * 0.38),
-            QPointF(x + w * 0.52, y + h * 0.20),
-            QPointF(x + w * 0.52, y + h * 0.80),
-            QPointF(x + w * 0.32, y + h * 0.62),
-            QPointF(x + w * 0.14, y + h * 0.62),
-        ]))
-        p.setPen(_pen("#FFFFFF", max(1.3, w * 0.08)))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawArc(QRectF(x + w * 0.52, y + h * 0.32, w * 0.22, h * 0.36), -55 * 16, 110 * 16)
-        p.drawArc(QRectF(x + w * 0.60, y + h * 0.22, w * 0.28, h * 0.56), -50 * 16, 100 * 16)
-
-    elif node_type == NodeType.GAIN:
-        # Lightning bolt in accent
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawPolygon(QPolygonF([
-            QPointF(x + w * 0.56, y + h * 0.12),
-            QPointF(x + w * 0.26, y + h * 0.54),
-            QPointF(x + w * 0.48, y + h * 0.54),
-            QPointF(x + w * 0.40, y + h * 0.88),
-            QPointF(x + w * 0.74, y + h * 0.44),
-            QPointF(x + w * 0.52, y + h * 0.44),
-        ]))
-
-    elif node_type == NodeType.MIXER:
-        # Fader tracks in accent + white fader heads
-        p.setPen(_pen(accent, max(1.4, w * 0.08)))
-        for xr in (0.28, 0.50, 0.72):
-            p.drawLine(QPointF(x + w * xr, y + h * 0.18), QPointF(x + w * xr, y + h * 0.82))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#FFFFFF"))
-        for xr, yr in ((0.28, 0.38), (0.50, 0.60), (0.72, 0.42)):
-            p.drawEllipse(QRectF(x + w * (xr - 0.09), y + h * (yr - 0.09), w * 0.18, h * 0.18))
-
-    elif node_type == NodeType.SPLITTER:
-        # Y-fork in accent + white endpoint dots
-        p.setPen(_pen(accent, max(1.4, w * 0.09)))
-        p.drawLine(QPointF(x + w * 0.16, y + h * 0.50), QPointF(x + w * 0.44, y + h * 0.50))
-        p.drawLine(QPointF(x + w * 0.44, y + h * 0.50), QPointF(x + w * 0.80, y + h * 0.26))
-        p.drawLine(QPointF(x + w * 0.44, y + h * 0.50), QPointF(x + w * 0.80, y + h * 0.74))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawEllipse(QRectF(x + w * 0.74, y + h * 0.18, w * 0.14, h * 0.14))
-        p.drawEllipse(QRectF(x + w * 0.74, y + h * 0.68, w * 0.14, h * 0.14))
-
-    elif node_type == NodeType.MUTE:
-        # Speaker in accent + white X
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawPolygon(QPolygonF([
-            QPointF(x + w * 0.14, y + h * 0.38),
-            QPointF(x + w * 0.32, y + h * 0.38),
-            QPointF(x + w * 0.52, y + h * 0.20),
-            QPointF(x + w * 0.52, y + h * 0.80),
-            QPointF(x + w * 0.32, y + h * 0.62),
-            QPointF(x + w * 0.14, y + h * 0.62),
-        ]))
-        p.setPen(_pen("#FFFFFF", max(1.4, w * 0.09)))
-        p.drawLine(QPointF(x + w * 0.64, y + h * 0.34), QPointF(x + w * 0.84, y + h * 0.66))
-        p.drawLine(QPointF(x + w * 0.84, y + h * 0.34), QPointF(x + w * 0.64, y + h * 0.66))
-
-    elif node_type in (NodeType.STEREO_TO_MONO, NodeType.MONO_TO_STEREO):
-        # Overlapping circles in accent + white arrow indicating direction
-        p.setPen(_pen(accent, max(1.4, w * 0.09)))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(QRectF(x + w * 0.10, y + h * 0.26, w * 0.40, h * 0.40))
-        p.drawEllipse(QRectF(x + w * 0.18, y + h * 0.34, w * 0.40, h * 0.40))
-        p.setPen(_pen("#FFFFFF", max(1.3, w * 0.08)))
-        if node_type == NodeType.STEREO_TO_MONO:
-            p.drawLine(QPointF(x + w * 0.60, y + h * 0.50), QPointF(x + w * 0.84, y + h * 0.50))
-        else:
-            p.drawLine(QPointF(x + w * 0.60, y + h * 0.38), QPointF(x + w * 0.84, y + h * 0.38))
-            p.drawLine(QPointF(x + w * 0.60, y + h * 0.62), QPointF(x + w * 0.84, y + h * 0.62))
-
-    elif node_type == NodeType.CHANNEL_MAP:
-        # Crossing lines in accent (two colors same accent for the two channels)
-        p.setPen(_pen(accent, max(1.4, w * 0.09)))
-        p.drawLine(QPointF(x + w * 0.18, y + h * 0.30), QPointF(x + w * 0.82, y + h * 0.70))
-        p.drawLine(QPointF(x + w * 0.18, y + h * 0.70), QPointF(x + w * 0.82, y + h * 0.30))
-
-    elif node_type == NodeType.EQUALIZER:
-        # 4 bars all in accent (single color EQ)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        for xr, top_rel in ((0.14, 0.48), (0.33, 0.22), (0.52, 0.38), (0.71, 0.26)):
-            p.drawRoundedRect(QRectF(x + w * xr, y + h * top_rel, w * 0.14, h * (0.86 - top_rel)), 1.2, 1.2)
-
-    elif node_type in (NodeType.SPEAKER_OUTPUT, NodeType.VIRTUAL_OUTPUT):
-        # Speaker box in accent + white cone ring + accent center
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawRoundedRect(QRectF(x + w * 0.20, y + h * 0.14, w * 0.60, h * 0.72), 2.5, 2.5)
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawEllipse(QRectF(x + w * 0.33, y + h * 0.38, w * 0.34, h * 0.34))
-        p.setBrush(QColor(accent))
-        p.drawEllipse(QRectF(x + w * 0.42, y + h * 0.47, w * 0.16, h * 0.16))
-
-    elif node_type == NodeType.FILE_RECORDING:
-        # Record circle in accent + white center dot
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(accent))
-        p.drawEllipse(QRectF(x + w * 0.16, y + h * 0.16, w * 0.68, h * 0.68))
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawEllipse(QRectF(x + w * 0.36, y + h * 0.36, w * 0.28, h * 0.28))
-
+    accent = NODE_ACCENT_COLORS.get(node_type, "#E8922D")
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(accent))
+    p.drawEllipse(rect.adjusted(3, 3, -3, -3))
     p.restore()
-
-
-_STATIC_DRAWERS: Dict[str, Callable[[QPainter, QRectF], None]] = {
-    "app_brand": _draw_app_brand,
-    "new_workflow": _draw_new_doc,
-    "open_file": _draw_open_folder,
-    "save_file": _draw_save,
-    "save_as": _draw_save_as,
-    "undo": lambda p, r: _draw_undo(p, r, False),
-    "redo": lambda p, r: _draw_undo(p, r, True),
-    "refresh": _draw_refresh,
-    "play": _draw_play,
-    "stop": _draw_stop,
-    "play_btn": lambda p, r: _draw_play(p, r, "#FFFFFF"),
-    "stop_btn": lambda p, r: _draw_stop(p, r, "#FFFFFF"),
-    "select_all": _draw_select_all,
-    "group": _draw_group,
-    "delete": _draw_delete,
-    "zoom_in": lambda p, r: _draw_zoom(p, r, "in"),
-    "zoom_out": lambda p, r: _draw_zoom(p, r, "out"),
-    "zoom_fit": lambda p, r: _draw_zoom(p, r, "fit"),
-    "terminal": _draw_terminal,
-    "palette": _draw_palette,
-    "tab_nodes": _draw_tab_nodes,
-    "tab_devices": _draw_tab_devices,
-    "tab_apps": _draw_tab_apps,
-    "tab_meters": _draw_tab_meters,
-    "tab_connections": _draw_tab_connections,
-    "tab_engine": _draw_tab_engine,
-    "tab_logs": _draw_tab_logs,
-}
 
 
 @lru_cache(maxsize=96)
 def ui_icon(name: str, size: int = 18) -> QIcon:
-    """Return a cached colorful HiDPI QIcon for a named UI action or tab."""
-    drawer = _STATIC_DRAWERS.get(name)
-    if drawer is None:
-        return QIcon()
-    return _render_icon(drawer, size)
+    """Return a cached HiDPI QIcon rendered from SVG for a named UI action."""
+    if name == "app_brand":
+        return _render_icon(_draw_app_brand, size)
+    rel = _UI_SVG_MAP.get(name)
+    if rel is not None:
+        return _render_icon(lambda p, r, path=rel: _render_svg_to_painter(p, r, path), size)
+    return QIcon()
 
 
 @lru_cache(maxsize=64)
-def workflow_tab_icon(color_hex: str, size: int = 15, running: bool = False) -> QIcon:
-    """Return a OneNote-section-colored page tab icon for workflow tabs."""
-    return _render_icon(lambda p, r: _draw_section_tab(p, r, color_hex, running=running), size)
+def workflow_tab_icon(color_hex: str, size: int = 12, running: bool = False) -> QIcon:
+    """Return a minimal sleek status indicator icon for workflow tabs."""
+    def _draw(p: QPainter, r: QRectF) -> None:
+        cx = r.x() + r.width() * 0.5
+        cy = r.y() + r.height() * 0.5
+        if running:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(88, 185, 141, 60))
+            p.drawEllipse(QPointF(cx, cy), r.width() * 0.42, r.height() * 0.42)
+            p.setBrush(QColor("#58B98D"))
+            p.drawEllipse(QPointF(cx, cy), r.width() * 0.24, r.height() * 0.24)
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(color_hex))
+            p.setOpacity(0.55)
+            p.drawEllipse(QPointF(cx, cy), r.width() * 0.20, r.height() * 0.20)
+
+    return _render_icon(_draw, size)
 
 
 @lru_cache(maxsize=32)
-def node_type_icon(node_type: NodeType, size: int = 16) -> QIcon:
-    """Return a cached colorful HiDPI QIcon for ``node_type``."""
+def node_type_icon(node_type: NodeType, size: int = 18) -> QIcon:
+    """Return a cached HiDPI SVG QIcon for ``node_type``."""
     return _render_icon(lambda p, r: draw_node_type_icon(p, r, node_type), size)
 
 
 @lru_cache(maxsize=16)
-def device_icon(is_capture: bool, is_virtual: bool, size: int = 16) -> QIcon:
-    """Return a colorful device item icon matching capture/render and physical/virtual."""
+def device_icon(is_capture: bool, is_virtual: bool, size: int = 18) -> QIcon:
+    """Return a device item SVG icon matching capture/render and physical/virtual."""
     if is_capture:
         nt = NodeType.VIRTUAL_INPUT if is_virtual else NodeType.MIC_INPUT
     else:
@@ -653,23 +242,19 @@ def device_icon(is_capture: bool, is_virtual: bool, size: int = 16) -> QIcon:
 
 
 @lru_cache(maxsize=8)
-def app_session_icon(has_audio: bool, size: int = 16) -> QIcon:
-    """Return a colorful icon for running app items in the Apps palette."""
+def app_session_icon(has_audio: bool, size: int = 18) -> QIcon:
+    """Return an SVG-styled icon for running app items in the Apps palette."""
+    if has_audio:
+        return node_type_icon(NodeType.APP_CAPTURE, size)
+
     def _draw(p: QPainter, r: QRectF) -> None:
         w, h = r.width(), r.height()
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#A071EE" if has_audio else "#5C5872"))
-        p.drawRoundedRect(QRectF(w * 0.12, h * 0.16, w * 0.76, h * 0.68), 2.5, 2.5)
-        if has_audio:
-            p.setBrush(QColor("#00C753"))
-            p.drawEllipse(QRectF(w * 0.28, h * 0.50, w * 0.22, h * 0.22))
-            p.setPen(_pen("#FFC114", max(1.3, w * 0.08)))
-            p.drawLine(QPointF(w * 0.48, y_top := h * 0.30), QPointF(w * 0.48, h * 0.60))
-            p.drawLine(QPointF(w * 0.48, y_top), QPointF(w * 0.68, h * 0.38))
-        else:
-            p.setBrush(QColor("#B49EDE"))
-            p.drawRoundedRect(QRectF(w * 0.24, h * 0.36, w * 0.52, h * 0.14), 1.0, 1.0)
-            p.drawRoundedRect(QRectF(w * 0.24, h * 0.56, w * 0.34, h * 0.12), 1.0, 1.0)
+        pen = QPen(QColor("#6E6861"), max(1.3, w * 0.08))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(w * 0.14, h * 0.18, w * 0.72, h * 0.64), 2.5, 2.5)
+        p.drawLine(QPointF(w * 0.14, h * 0.36), QPointF(w * 0.86, h * 0.36))
 
     return _render_icon(_draw, size)
-

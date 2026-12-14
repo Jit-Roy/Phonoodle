@@ -2413,4 +2413,40 @@ def test_text_focus_ctrl_a_selects_text_not_nodes(qapp):
     qapp.processEvents()
 
 
+def test_svg_icons_and_new_ui_components(qapp):
+    from pathlib import Path
+    from PySide6.QtSvg import QSvgRenderer
+    from phonoodle.models.graph_model import NODE_SPECS
+    from phonoodle.ui.icons import _NODE_SVG_MAP, _UI_SVG_MAP, node_type_icon, ui_icon
+    from phonoodle.ui.panels import _PeakMeterWidget
+
+    icons_root = Path("assets/icons")
+    assert set(_NODE_SVG_MAP.keys()) == set(NODE_SPECS.keys())
+    for nt, rel in _NODE_SVG_MAP.items():
+        svg_file = icons_root / rel
+        assert svg_file.is_file(), f"Missing node SVG: {svg_file}"
+        renderer = QSvgRenderer(str(svg_file))
+        assert renderer.isValid(), f"Invalid node SVG: {svg_file}"
+        ic = node_type_icon(nt, 18)
+        assert not ic.isNull()
+        assert not ic.pixmap(18, 18).isNull()
+
+    for name, rel in _UI_SVG_MAP.items():
+        svg_file = icons_root / rel
+        assert svg_file.is_file(), f"Missing UI SVG: {svg_file}"
+        renderer = QSvgRenderer(str(svg_file))
+        assert renderer.isValid(), f"Invalid UI SVG: {svg_file}"
+        ic = ui_icon(name, 16)
+        assert not ic.isNull()
+
+    meter = _PeakMeterWidget()
+    meter.resize(180, 26)
+    for val in (0, 42, 78, 93):
+        meter.setValue(val)
+        assert meter.value() == val
+        pm = meter.grab()
+        assert not pm.isNull()
+
+
+
 

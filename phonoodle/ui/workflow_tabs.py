@@ -40,11 +40,11 @@ class _WorkflowTabItem(QFrame):
 
         self.setObjectName("WorkflowTabItem")
         self.setProperty("selected", False)
-        self.setFixedHeight(32)
+        self.setFixedHeight(38)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 0, 8, 0)
+        lay.setContentsMargins(12, 0, 10, 0)
         lay.setSpacing(6)
 
         self.lbl_icon = QLabel(self)
@@ -139,7 +139,7 @@ class WorkflowTabBar(QWidget):
         self.setObjectName("WorkflowTabs")
         self._items: List[_WorkflowTabItem] = []
         self._current_index: int = -1
-        self._icon_size = QSize(14, 14)
+        self._icon_size = QSize(10, 10)
 
         self._dragging_item: Optional[_WorkflowTabItem] = None
         self._drag_active: bool = False
@@ -148,7 +148,7 @@ class WorkflowTabBar(QWidget):
         self._anims: Dict[_WorkflowTabItem, QPropertyAnimation] = {}
         self._batch_depth: int = 0
 
-        self.setFixedHeight(32)
+        self.setFixedHeight(38)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
     def begin_batch(self) -> None:
@@ -300,7 +300,7 @@ class WorkflowTabBar(QWidget):
 
     def sizeHint(self) -> QSize:
         total_w = sum(item.width() for item in self._items)
-        return QSize(max(1, total_w), 32)
+        return QSize(max(1, total_w), 38)
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
