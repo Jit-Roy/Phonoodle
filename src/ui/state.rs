@@ -71,6 +71,10 @@ pub enum ResizeCorner {
     Ne,
     Sw,
     Se,
+    N,
+    S,
+    W,
+    E,
 }
 
 #[derive(Clone, Debug)]

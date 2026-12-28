@@ -52,6 +52,7 @@ pub struct PhonoodleApp {
     startup_frames: u8,
     pub last_palette_rect: egui::Rect,
     pub last_terminal_rect: egui::Rect,
+    pub last_cursor_icon: egui::CursorIcon,
 }
 
 impl PhonoodleApp {
@@ -107,6 +108,7 @@ impl PhonoodleApp {
             startup_frames: 0,
             last_palette_rect: egui::Rect::NOTHING,
             last_terminal_rect: egui::Rect::NOTHING,
+            last_cursor_icon: egui::CursorIcon::Default,
         }
     }
 
@@ -1056,6 +1058,7 @@ impl PhonoodleApp {
             persist_studio_state(&self.tabs, self.active_tab, &self.ui_state);
         }
 
+        self.last_cursor_icon = ctx.output(|o| o.cursor_icon);
         if let Some(hook) = self.frame_hook.as_mut() {
             hook(&ctx);
         }

@@ -713,3 +713,90 @@ fn truncated_buttons_and_dropdown_items_show_full_hover_tooltip() {
     settle(&mut harness);
     assert!(has_label(&harness, full_audio_path));
 }
+
+#[test]
+fn node_card_edges_show_resize_cursors_and_resize_dimensions() {
+    let mut harness = test_harness();
+    let eq_id = {
+        let tab = &mut harness.state_mut().tabs[0];
+        tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::Equalizer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(0.0, 0.0),
+        )
+    };
+    settle(&mut harness);
+
+    let (rect_screen, init_w, init_h) = {
+        let st = harness.state();
+        let canvas_rect = egui::Rect::from_min_max(
+            egui::pos2(st.last_palette_rect.max.x, st.last_palette_rect.min.y),
+            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+        );
+        let tab = &st.tabs[0];
+        let node = &tab.project.nodes[&eq_id];
+        let sz = phonoodle::ui::state::estimate_node_size_with_devices(
+            node,
+            false,
+            &tab.cached_devices,
+        );
+        let top_left =
+            phonoodle::ui::canvas::world_to_screen(canvas_rect, &tab.view, egui::pos2(node.x, node.y));
+        (
+            egui::Rect::from_min_size(top_left, egui::vec2(sz.0, sz.1) * tab.view.zoom),
+            sz.0,
+            sz.1,
+        )
+    };
+
+    // Hovering Top / Bottom edge middles -> ResizeVertical
+    harness.hover_at(egui::pos2(rect_screen.center().x, rect_screen.top()));
+    settle(&mut harness);
+    assert_eq!(harness.state().last_cursor_icon, egui::CursorIcon::ResizeVertical);
+
+    harness.hover_at(egui::pos2(rect_screen.center().x, rect_screen.bottom()));
+    settle(&mut harness);
+    assert_eq!(harness.state().last_cursor_icon, egui::CursorIcon::ResizeVertical);
+
+    // Hovering Left / Right edge middles -> ResizeHorizontal
+    harness.hover_at(egui::pos2(rect_screen.left(), rect_screen.center().y));
+    settle(&mut harness);
+    assert_eq!(harness.state().last_cursor_icon, egui::CursorIcon::ResizeHorizontal);
+
+    harness.hover_at(egui::pos2(rect_screen.right(), rect_screen.center().y));
+    settle(&mut harness);
+    assert_eq!(harness.state().last_cursor_icon, egui::CursorIcon::ResizeHorizontal);
+
+    // Drag Right edge +40px -> width increases
+    let right_mid = egui::pos2(rect_screen.right(), rect_screen.center().y);
+    let right_end = right_mid + egui::vec2(40.0, 0.0);
+    harness.hover_at(right_mid);
+    harness.step();
+    harness.drag_at(right_mid);
+    harness.step();
+    harness.hover_at(right_end);
+    harness.step();
+    harness.drop_at(right_end);
+    settle(&mut harness);
+    let new_w = harness.state().tabs[0].project.nodes[&eq_id].width.unwrap_or(0.0);
+    assert!(new_w > init_w + 30.0, "expected width > {}, got {new_w}", init_w + 30.0);
+
+    // Drag Bottom edge +30px -> height increases
+    let bottom_mid = egui::pos2(rect_screen.center().x, rect_screen.bottom());
+    let bottom_end = bottom_mid + egui::vec2(0.0, 30.0);
+    harness.hover_at(bottom_mid);
+    harness.step();
+    harness.drag_at(bottom_mid);
+    harness.step();
+    harness.hover_at(bottom_end);
+    harness.step();
+    harness.drop_at(bottom_end);
+    settle(&mut harness);
+    let new_h = harness.state().tabs[0].project.nodes[&eq_id].height.unwrap_or(0.0);
+    assert!(new_h > init_h + 20.0, "expected height > {}, got {new_h}", init_h + 20.0);
+}

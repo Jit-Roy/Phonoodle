@@ -546,10 +546,12 @@ fn draw_and_interact_node(
 
     draw_node_header_contents(painter, ui, header_rect, tab, &node_snapshot, accent, selected);
 
+    if !collapsed {
+        handle_node_resize(ui, painter, node_rect, tab, &node_snapshot);
+    }
     let drop_hit = draw_node_ports(ui, painter, canvas_rect, tab, &node_snapshot, pointer_pos);
     if !collapsed {
         draw_node_body_controls(ui, canvas_rect, node_rect, header_h, tab, &node_snapshot);
-        handle_node_resize(ui, painter, node_rect, tab, &node_snapshot);
     }
     drop_hit
 }
@@ -1537,25 +1539,32 @@ fn handle_node_resize(
     tab: &mut WorkflowTabState,
     snapshot: &NodeModel,
 ) {
-    let corners = [
+    let corner_pad_out = 4.0;
+    let corner_pad_in = 12.0;
+    let edge_half_x = (node_rect.width() * 0.5 - corner_pad_in).max(6.0);
+    let edge_half_y = (node_rect.height() * 0.5 - corner_pad_in).max(6.0);
+    let zones = [
         (
             ResizeCorner::Nw,
-            Rect::from_min_max(node_rect.min, Pos2::new(node_rect.left() + 14.0, node_rect.top() + 14.0)),
+            Rect::from_min_max(
+                Pos2::new(node_rect.left() - corner_pad_out, node_rect.top() - corner_pad_out),
+                Pos2::new(node_rect.left() + corner_pad_in, node_rect.top() + corner_pad_in),
+            ),
             egui::CursorIcon::ResizeNwSe,
         ),
         (
             ResizeCorner::Ne,
             Rect::from_min_max(
-                Pos2::new(node_rect.right() - 14.0, node_rect.top()),
-                Pos2::new(node_rect.right(), node_rect.top() + 14.0),
+                Pos2::new(node_rect.right() - corner_pad_in, node_rect.top() - corner_pad_out),
+                Pos2::new(node_rect.right() + corner_pad_out, node_rect.top() + corner_pad_in),
             ),
             egui::CursorIcon::ResizeNeSw,
         ),
         (
             ResizeCorner::Sw,
             Rect::from_min_max(
-                Pos2::new(node_rect.left(), node_rect.bottom() - 14.0),
-                Pos2::new(node_rect.left() + 14.0, node_rect.bottom()),
+                Pos2::new(node_rect.left() - corner_pad_out, node_rect.bottom() - corner_pad_in),
+                Pos2::new(node_rect.left() + corner_pad_in, node_rect.bottom() + corner_pad_out),
             ),
             egui::CursorIcon::ResizeNeSw,
         ),
@@ -1563,9 +1572,41 @@ fn handle_node_resize(
             ResizeCorner::Se,
             Rect::from_min_max(
                 Pos2::new(node_rect.right() - 15.0, node_rect.bottom() - 15.0),
-                node_rect.max,
+                Pos2::new(node_rect.right() + corner_pad_out, node_rect.bottom() + corner_pad_out),
             ),
             egui::CursorIcon::ResizeNwSe,
+        ),
+        (
+            ResizeCorner::N,
+            Rect::from_min_max(
+                Pos2::new(node_rect.center().x - edge_half_x, node_rect.top() - 4.0),
+                Pos2::new(node_rect.center().x + edge_half_x, node_rect.top() + 5.0),
+            ),
+            egui::CursorIcon::ResizeVertical,
+        ),
+        (
+            ResizeCorner::S,
+            Rect::from_min_max(
+                Pos2::new(node_rect.center().x - edge_half_x, node_rect.bottom() - 5.0),
+                Pos2::new(node_rect.center().x + edge_half_x, node_rect.bottom() + 4.0),
+            ),
+            egui::CursorIcon::ResizeVertical,
+        ),
+        (
+            ResizeCorner::W,
+            Rect::from_min_max(
+                Pos2::new(node_rect.left() - 4.0, node_rect.center().y - edge_half_y),
+                Pos2::new(node_rect.left() + 5.0, node_rect.center().y + edge_half_y),
+            ),
+            egui::CursorIcon::ResizeHorizontal,
+        ),
+        (
+            ResizeCorner::E,
+            Rect::from_min_max(
+                Pos2::new(node_rect.right() - 5.0, node_rect.center().y - edge_half_y),
+                Pos2::new(node_rect.right() + 4.0, node_rect.center().y + edge_half_y),
+            ),
+            egui::CursorIcon::ResizeHorizontal,
         ),
     ];
 
@@ -1575,7 +1616,7 @@ fn handle_node_resize(
     base_check.height = None;
     let (_, base_min_h) = estimate_node_size_with_devices(&base_check, false, &tab.cached_devices);
 
-    for (corner, rect_zone, cursor_icon) in corners {
+    for (corner, rect_zone, cursor_icon) in zones {
         let resp = ui.interact(
             rect_zone,
             ui.make_persistent_id(("node_resize", snapshot.id, corner)),
@@ -1583,17 +1624,49 @@ fn handle_node_resize(
         );
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(cursor_icon);
-            if corner == ResizeCorner::Se {
-                let grip = Stroke::new(1.2, Color32::from_rgb(0x8E, 0x87, 0x7E));
-                for offset in [4.5, 7.5, 10.5] {
+            let grip = Stroke::new(1.5, Color32::from_rgb(0x9E, 0x97, 0x8E));
+            match corner {
+                ResizeCorner::Se => {
+                    let g_se = Stroke::new(1.2, Color32::from_rgb(0x8E, 0x87, 0x7E));
+                    for offset in [4.5, 7.5, 10.5] {
+                        painter.line_segment(
+                            [
+                                Pos2::new(node_rect.right() - offset, node_rect.bottom() - 3.5),
+                                Pos2::new(node_rect.right() - 3.5, node_rect.bottom() - offset),
+                            ],
+                            g_se,
+                        );
+                    }
+                }
+                ResizeCorner::N => {
+                    let y = node_rect.top();
                     painter.line_segment(
-                        [
-                            Pos2::new(node_rect.right() - offset, node_rect.bottom() - 3.5),
-                            Pos2::new(node_rect.right() - 3.5, node_rect.bottom() - offset),
-                        ],
+                        [Pos2::new(node_rect.center().x - 16.0, y), Pos2::new(node_rect.center().x + 16.0, y)],
                         grip,
                     );
                 }
+                ResizeCorner::S => {
+                    let y = node_rect.bottom();
+                    painter.line_segment(
+                        [Pos2::new(node_rect.center().x - 16.0, y), Pos2::new(node_rect.center().x + 16.0, y)],
+                        grip,
+                    );
+                }
+                ResizeCorner::W => {
+                    let x = node_rect.left();
+                    painter.line_segment(
+                        [Pos2::new(x, node_rect.center().y - 14.0), Pos2::new(x, node_rect.center().y + 14.0)],
+                        grip,
+                    );
+                }
+                ResizeCorner::E => {
+                    let x = node_rect.right();
+                    painter.line_segment(
+                        [Pos2::new(x, node_rect.center().y - 14.0), Pos2::new(x, node_rect.center().y + 14.0)],
+                        grip,
+                    );
+                }
+                ResizeCorner::Nw | ResizeCorner::Ne | ResizeCorner::Sw => {}
             }
         }
         if resp.drag_started() {
@@ -1638,6 +1711,22 @@ fn handle_node_resize(
                         n.y += cur_h - new_h;
                         n.width = Some(new_w);
                         n.height = Some(new_h);
+                    }
+                    ResizeCorner::N => {
+                        let new_h = (cur_h - delta.y).max(base_min_h);
+                        n.y += cur_h - new_h;
+                        n.height = Some(new_h);
+                    }
+                    ResizeCorner::S => {
+                        n.height = Some((cur_h + delta.y).max(base_min_h));
+                    }
+                    ResizeCorner::W => {
+                        let new_w = (cur_w - delta.x).max(min_w);
+                        n.x += cur_w - new_w;
+                        n.width = Some(new_w);
+                    }
+                    ResizeCorner::E => {
+                        n.width = Some((cur_w + delta.x).max(min_w));
                     }
                 }
             }
