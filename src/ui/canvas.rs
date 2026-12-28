@@ -25,6 +25,7 @@ use crate::ui::theme::{
     STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT, TEXT_PRIMARY, TEXT_SECONDARY,
     WIDGET_OUTLINE, WIRE_ACTIVE_COLOR, WIRE_IDLE_COLOR, node_accent_color, studio_button,
     studio_checkbox, studio_combo_box, studio_menu_separator, studio_slider,
+    studio_truncated_label,
 };
 
 #[must_use]
@@ -638,20 +639,20 @@ fn draw_node_header_contents(
         Pos2::new(header_rect.right() - 28.0 * z, header_rect.bottom() - 2.0),
     );
     let title_text = format!("#{} {}", node.id, node.display_title());
+    let title_col = if selected {
+        TEXT_PRIMARY
+    } else {
+        Color32::from_rgb(0xEA, 0xE6, 0xE0)
+    };
     ui.scope_builder(egui::UiBuilder::new().max_rect(title_rect), |ui| {
         ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(title_text)
-                        .strong()
-                        .size((12.0 * z).clamp(8.5, 16.0))
-                        .color(if selected {
-                            TEXT_PRIMARY
-                        } else {
-                            Color32::from_rgb(0xEA, 0xE6, 0xE0)
-                        }),
-                )
-                .truncate(),
+            studio_truncated_label(
+                ui,
+                &title_text,
+                egui::FontId::proportional((12.0 * z).clamp(8.5, 16.0)),
+                title_col,
+                Some(&title_text),
+                false,
             );
         });
     });
@@ -938,7 +939,15 @@ fn render_device_selector(
         } else {
             &snapshot.device_name
         };
-        ui.label(RichText::new(format!("Offline: {lbl}")).size(font_sz * 0.9).color(STATUS_YELLOW));
+        let offline_txt = format!("Offline: {lbl}");
+        studio_truncated_label(
+            ui,
+            &offline_txt,
+            egui::FontId::proportional(font_sz * 0.9),
+            STATUS_YELLOW,
+            Some(&offline_txt),
+            false,
+        );
     } else if let Some(msg) = virtual_driver_missing_text(snapshot.node_type, &tab.cached_devices) {
         ui.label(
             RichText::new("Install VirtualDrivers/Virtual-Audio-Driver")
@@ -1043,14 +1052,13 @@ fn render_player_controls(
                     .inner_margin(Margin::symmetric((6.0 * sc) as i8, (3.0 * sc) as i8))
                     .show(ui, |ui| {
                         ui.set_width((box_w - 14.0 * sc).max(30.0));
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(file_name)
-                                    .size((10.0 * zoom).clamp(7.0, 22.0))
-                                    .color(if has_file { TEXT_INPUT } else { crate::ui::theme::TEXT_MUTED }),
-                            )
-                            .truncate()
-                            .selectable(false),
+                        studio_truncated_label(
+                            ui,
+                            file_name,
+                            egui::FontId::proportional((10.0 * zoom).clamp(7.0, 22.0)),
+                            if has_file { TEXT_INPUT } else { crate::ui::theme::TEXT_MUTED },
+                            Some(if has_file { snapshot.file_path.as_str() } else { file_name }),
+                            has_file,
                         );
                     });
             },
@@ -1245,13 +1253,16 @@ fn render_recording_controls(
     let mut keep_editing = false;
     ui.horizontal(|ui| {
         let btn_w = 58.0 * sc;
-        let te = ui.add(
+        let mut te = ui.add(
             TextEdit::singleline(&mut path_buf)
                 .hint_text("recording.wav...")
                 .font(egui::FontId::proportional(font_sz))
                 .desired_width((ui.available_width() - btn_w - 6.0 * sc).max(60.0)),
         );
         keep_editing = te.has_focus();
+        if !keep_editing && !snapshot.file_path.trim().is_empty() {
+            te = te.on_hover_text(&snapshot.file_path);
+        }
         let enter = te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if (te.lost_focus() || enter) && path_buf != snapshot.file_path {
             committed = Some(path_buf.clone());

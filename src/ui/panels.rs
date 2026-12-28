@@ -14,6 +14,7 @@ use crate::ui::theme::{
     BG_TERMINAL_BODY, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE, ButtonStyle,
     CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT,
     TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, studio_button, studio_checkbox,
+    studio_truncated_label,
 };
 
 #[derive(Default)]
@@ -225,7 +226,7 @@ fn show_devices_tab(
         let virt_tag = if dev.is_virtual { " [VIRTUAL]" } else { "" };
         let def_tag = if dev.is_default { " *" } else { "" };
         let label = format!("[{flow_tag}]{virt_tag}{def_tag} {}", dev.name);
-        let tip = format!("ID: {}\nRate: {} Hz | {}ch", dev.id, dev.sample_rate, dev.channels);
+        let tip = format!("{label}\nID: {}\nRate: {} Hz | {}ch", dev.id, dev.sample_rate, dev.channels);
         let payload = PaletteDragPayload {
             node_type,
             device_id: Some(dev.id.clone()),
@@ -310,9 +311,9 @@ fn show_apps_tab(
             process_name: Some(proc.exe_name.clone()),
         };
         let tip = if proc.exe_path.is_empty() {
-            label.clone()
+            full_label.clone()
         } else {
-            proc.exe_path.clone()
+            format!("{full_label}\n{}", proc.exe_path)
         };
         let icon_choice = if proc.has_audio_session {
             Some(NodeType::AppCapture)
@@ -354,6 +355,7 @@ fn render_palette_item(
     ui.painter()
         .rect_filled(rect, CornerRadius::same(6), bg);
 
+    let mut title_truncated = false;
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(8.0, 2.0))), |ui| {
         ui.horizontal_centered(|ui| {
             if let Some(nt) = icon_type {
@@ -375,21 +377,34 @@ fn render_palette_item(
                     Stroke::new(1.3, col),
                 );
             }
-            ui.add(
-                egui::Label::new(
-                    RichText::new(title)
-                        .size(12.0)
-                        .color(if hovered { TEXT_PRIMARY } else { TEXT_INPUT }),
-                )
-                .truncate()
-                .selectable(false),
+            let max_w = ui.available_width().max(12.0);
+            let col = if hovered { TEXT_PRIMARY } else { TEXT_INPUT };
+            let (galley, elided) = crate::ui::theme::layout_elided_line(
+                ui,
+                title,
+                egui::FontId::proportional(12.0),
+                col,
+                max_w,
             );
+            title_truncated = elided;
+            let sz = Vec2::new(galley.size().x.min(max_w), galley.size().y.max(14.0));
+            let (lbl_r, lbl_resp) = ui.allocate_exact_size(sz, Sense::hover());
+            let pos = Pos2::new(lbl_r.left(), lbl_r.center().y - galley.size().y * 0.5);
+            ui.painter()
+                .with_clip_rect(lbl_r.intersect(ui.clip_rect()))
+                .galley(pos, galley, col);
+            let title_owned = title.to_owned();
+            lbl_resp.widget_info(move || {
+                egui::WidgetInfo::labeled(egui::Role::Label, true, &title_owned)
+            });
             let _ = status_dot;
         });
     });
 
     let resp = if let Some(h) = hint {
         resp.on_hover_text(h)
+    } else if title_truncated {
+        resp.on_hover_text(title)
     } else {
         resp
     };
@@ -555,7 +570,7 @@ fn show_meters_tab(ui: &mut Ui, tab: &WorkflowTabState) {
             Pos2::new(hdr_rect.left() + i as f32 * col_w + 8.0, hdr_rect.top()),
             Vec2::new((col_w - 12.0).max(40.0), 26.0),
         );
-        paint_cell_label(ui, cell, RichText::new(*title).strong().size(11.5).color(TEXT_SECONDARY));
+        paint_cell_label(ui, cell, title, 11.5, TEXT_SECONDARY);
     }
 
     if tab.project.nodes.is_empty() {
@@ -584,7 +599,7 @@ fn show_meters_tab(ui: &mut Ui, tab: &WorkflowTabState) {
             Vec2::new((col_w - 12.0).max(40.0), 28.0),
         );
         let name = format!("#{} {}", node.id, node.display_title());
-        paint_cell_label(ui, name_cell, RichText::new(name).size(12.0).color(TEXT_INPUT));
+        paint_cell_label(ui, name_cell, &name, 12.0, TEXT_INPUT);
 
         for (col_idx, level) in [(1usize, l), (2usize, r)] {
             let x0 = row_rect.left() + col_idx as f32 * col_w + 8.0;
@@ -595,22 +610,22 @@ fn show_meters_tab(ui: &mut Ui, tab: &WorkflowTabState) {
             Pos2::new(row_rect.left() + 3.0 * col_w + 8.0, row_rect.top()),
             Vec2::new((col_w - 12.0).max(40.0), 28.0),
         );
-        paint_cell_label(
-            ui,
-            xr_cell,
-            RichText::new(xruns.to_string()).size(12.0).color(if xruns > 0 {
-                STATUS_RED
-            } else {
-                TEXT_SECONDARY
-            }),
-        );
+        let xr_col = if xruns > 0 { STATUS_RED } else { TEXT_SECONDARY };
+        paint_cell_label(ui, xr_cell, &xruns.to_string(), 12.0, xr_col);
     }
 }
 
-fn paint_cell_label(ui: &mut Ui, cell: Rect, text: RichText) {
+fn paint_cell_label(ui: &mut Ui, cell: Rect, text: &str, font_sz: f32, color: Color32) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(cell), |ui| {
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.add(egui::Label::new(text).truncate());
+            studio_truncated_label(
+                ui,
+                text,
+                egui::FontId::proportional(font_sz),
+                color,
+                Some(text),
+                false,
+            );
         });
     });
 }
@@ -658,7 +673,7 @@ fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelA
             Pos2::new(hdr_rect.left() + i as f32 * col_w + 8.0, hdr_rect.top()),
             Vec2::new((col_w - 12.0).max(40.0), 26.0),
         );
-        paint_cell_label(ui, cell, RichText::new(*title).strong().size(11.5).color(TEXT_SECONDARY));
+        paint_cell_label(ui, cell, title, 11.5, TEXT_SECONDARY);
     }
 
     if tab.project.connections.is_empty() {
@@ -685,22 +700,23 @@ fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelA
             ],
             Stroke::new(1.0, BG_SURFACE),
         );
+        let out_port = (conn.src_port + 1).to_string();
+        let in_port = (conn.dst_port + 1).to_string();
         for (i, txt) in [
-            src,
-            (conn.src_port + 1).to_string(),
-            dst,
-            (conn.dst_port + 1).to_string(),
+            src.as_str(),
+            out_port.as_str(),
+            dst.as_str(),
+            in_port.as_str(),
         ]
         .iter()
         .enumerate()
         {
-            ui.painter().text(
-                Pos2::new(row_rect.left() + i as f32 * col_w + 8.0, row_rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                txt,
-                egui::FontId::proportional(12.0),
-                if i == 0 || i == 2 { TEXT_INPUT } else { TEXT_SECONDARY },
+            let cell = Rect::from_min_size(
+                Pos2::new(row_rect.left() + i as f32 * col_w + 8.0, row_rect.top()),
+                Vec2::new((col_w - 12.0).max(40.0), 32.0),
             );
+            let fg = if i == 0 || i == 2 { TEXT_INPUT } else { TEXT_SECONDARY };
+            paint_cell_label(ui, cell, txt, 12.0, fg);
         }
         let btn_rect = Rect::from_center_size(
             Pos2::new(row_rect.right() - 56.0, row_rect.center().y),
@@ -770,7 +786,7 @@ fn show_devices_stats_tab(ui: &mut Ui, tab: &WorkflowTabState) {
             Pos2::new(hdr_rect.left() + i as f32 * col_w + 8.0, hdr_rect.top()),
             Vec2::new((col_w - 12.0).max(40.0), 26.0),
         );
-        paint_cell_label(ui, cell, RichText::new(*title).strong().size(11.5).color(TEXT_SECONDARY));
+        paint_cell_label(ui, cell, title, 11.5, TEXT_SECONDARY);
     }
 
     for dev in &tab.cached_devices {
@@ -790,13 +806,12 @@ fn show_devices_stats_tab(ui: &mut Ui, tab: &WorkflowTabState) {
             Stroke::new(1.0, BG_SURFACE),
         );
         for (i, txt) in [dev.name.as_str(), dir, rate.as_str(), kind].iter().enumerate() {
-            ui.painter().text(
-                Pos2::new(row_rect.left() + i as f32 * col_w + 8.0, row_rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                *txt,
-                egui::FontId::proportional(12.0),
-                if i == 0 { TEXT_INPUT } else { TEXT_SECONDARY },
+            let cell = Rect::from_min_size(
+                Pos2::new(row_rect.left() + i as f32 * col_w + 8.0, row_rect.top()),
+                Vec2::new((col_w - 12.0).max(40.0), 26.0),
             );
+            let fg = if i == 0 { TEXT_INPUT } else { TEXT_SECONDARY };
+            paint_cell_label(ui, cell, txt, 12.0, fg);
         }
     }
 }

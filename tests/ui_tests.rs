@@ -618,3 +618,98 @@ fn parity_wire_replace_node_body_select_and_sequential_tabs() {
         "expected tab vertically centered in 38px titlebar: {t0_rect:?}"
     );
 }
+
+#[test]
+fn truncated_buttons_and_dropdown_items_show_full_hover_tooltip() {
+    use phonoodle::core::{DataFlow, DeviceInfo, DeviceRoleHint};
+
+    let long_dev_name = "Line 1 (Virtual Audio Cable Extremely Long Endpoint Name For Hover Tooltip)";
+    let full_combo_label = format!("[Virtual] {long_dev_name}");
+    let full_audio_path = r"C:\Users\Jitroy\Music\VeryLongRecordingFilenameThatTruncatesOnNodeCard.mp3";
+
+    let mut harness = test_harness();
+    harness.ctx.all_styles_mut(|s| s.interaction.tooltip_delay = 0.0);
+    {
+        let app = harness.state_mut();
+        let tab = &mut app.tabs[0];
+        tab.cached_devices = vec![DeviceInfo {
+            id: "vac_long_1".to_owned(),
+            name: long_dev_name.to_owned(),
+            flow: DataFlow::Render,
+            is_virtual: true,
+            is_default: false,
+            state: 1,
+            sample_rate: 48_000,
+            channels: 2,
+            role_hint: DeviceRoleHint::Virtual,
+        }];
+        let vo_id = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::VirtualOutput,
+                device_id: Some("vac_long_1".to_owned()),
+                device_name: Some(long_dev_name.to_owned()),
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(220.0, 140.0),
+        );
+        if let Some(n) = tab.project.nodes.get_mut(&vo_id) {
+            n.device_id = "vac_long_1".to_owned();
+            n.device_name = long_dev_name.to_owned();
+        }
+        let ap_id = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::AudioPlayer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-120.0, 140.0),
+        );
+        if let Some(n) = tab.project.nodes.get_mut(&ap_id) {
+            n.file_path = full_audio_path.to_owned();
+        }
+    }
+    settle(&mut harness);
+
+    // 1. Hover truncated combo box button -> full device name tooltip appears
+    assert_eq!(count_label(&harness, &full_combo_label), 1);
+    let combo_rect = harness.get_by_label(&full_combo_label).rect();
+    harness.hover_at(combo_rect.center());
+    settle(&mut harness);
+    assert!(
+        count_label(&harness, &full_combo_label) >= 2,
+        "expected hover tooltip with full device name on truncated combo box"
+    );
+
+    // 2. Open combo dropdown and hover truncated list row -> full device name tooltip appears
+    harness
+        .query_all_by_label(&full_combo_label)
+        .min_by(|a, b| a.rect().width().total_cmp(&b.rect().width()))
+        .expect("combo trigger")
+        .click();
+    settle(&mut harness);
+    let row_rect = harness
+        .query_all_by_label(&full_combo_label)
+        .filter(|n| (n.rect().min.y - combo_rect.min.y).abs() > 8.0)
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("dropdown row")
+        .rect();
+    harness.hover_at(row_rect.center());
+    settle(&mut harness);
+    assert!(
+        count_label(&harness, &full_combo_label) >= 2,
+        "expected hover tooltip on truncated dropdown item"
+    );
+
+    // Dismiss popup, then hover truncated Audio Player File box -> full file path tooltip appears
+    harness.key_press(egui::Key::Escape);
+    settle(&mut harness);
+    let file_rect = harness
+        .get_by_label("VeryLongRecordingFilenameThatTruncatesOnNodeCard.mp3")
+        .rect();
+    harness.hover_at(file_rect.center());
+    settle(&mut harness);
+    assert!(has_label(&harness, full_audio_path));
+}

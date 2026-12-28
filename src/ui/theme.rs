@@ -549,18 +549,13 @@ impl<'a> MenuItem<'a> {
             Pos2::new(label_x, rect.top()),
             Pos2::new((rect.right() - right_reserve).max(label_x + 20.0), rect.bottom()),
         );
-        let mut ljob = egui::text::LayoutJob::single_section(
-            self.label.to_owned(),
-            egui::TextFormat {
-                font_id: egui::FontId::proportional(12.5),
-                color: fg,
-                ..Default::default()
-            },
+        let (lgalley, l_truncated) = layout_elided_line(
+            ui,
+            self.label,
+            egui::FontId::proportional(12.5),
+            fg,
+            label_clip.width(),
         );
-        ljob.wrap.max_width = label_clip.width();
-        ljob.wrap.max_rows = 1;
-        ljob.wrap.break_anywhere = true;
-        let lgalley = ui.painter().layout_job(ljob);
         let lpos = Pos2::new(label_x, cy - lgalley.size().y * 0.5);
         ui.painter().with_clip_rect(label_clip).galley(lpos, lgalley, fg);
 
@@ -569,11 +564,15 @@ impl<'a> MenuItem<'a> {
         resp.widget_info(move || {
             egui::WidgetInfo::labeled(egui::Role::Button, enabled, &lbl_owned)
         });
-        if enabled {
+        let mut resp = if enabled {
             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         } else {
             resp
+        };
+        if l_truncated {
+            resp = resp.on_hover_text(self.label);
         }
+        resp
     }
 }
 
@@ -588,6 +587,61 @@ pub fn studio_menu_separator(ui: &mut Ui) {
         ],
         Stroke::new(1.0, MENU_SEPARATOR),
     );
+}
+
+/// Lays out single-line text clamped to `max_width` (`max_rows = 1`, `break_anywhere = true`)
+/// and reports `(galley, is_truncated)`.
+#[must_use]
+pub fn layout_elided_line(
+    ui: &Ui,
+    text: &str,
+    font_id: egui::FontId,
+    color: Color32,
+    max_width: f32,
+) -> (std::sync::Arc<egui::Galley>, bool) {
+    let max_w = max_width.max(12.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat {
+            font_id,
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap.max_width = max_w;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = ui.painter().layout_job(job);
+    let truncated = galley.elided || galley.rect.width() > max_w + 0.5;
+    (galley, truncated)
+}
+
+/// Renders single-line elided text in `ui` and displays `hover_text` on hover whenever
+/// truncated (or whenever `always_hover` is `true`).
+pub fn studio_truncated_label(
+    ui: &mut Ui,
+    text: &str,
+    font_id: egui::FontId,
+    color: Color32,
+    hover_text: Option<&str>,
+    always_hover: bool,
+) -> egui::Response {
+    let max_w = ui.available_width().max(12.0);
+    let (galley, truncated) = layout_elided_line(ui, text, font_id, color, max_w);
+    let sz = Vec2::new(galley.size().x.min(max_w), galley.size().y.max(14.0));
+    let (rect, mut resp) = ui.allocate_exact_size(sz, Sense::hover());
+    let clip = rect.intersect(ui.clip_rect());
+    let pos = Pos2::new(rect.left(), rect.center().y - galley.size().y * 0.5);
+    ui.painter().with_clip_rect(clip).galley(pos, galley, color);
+    let owned = text.to_owned();
+    resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Label, true, &owned));
+    if truncated || always_hover {
+        let tip = hover_text.unwrap_or(text);
+        if !tip.is_empty() {
+            resp = resp.on_hover_text(tip);
+        }
+    }
+    resp
 }
 
 /// Custom Python-matched `_FloatingComboPopup`: `#1E1D1B` / `#3D3934` rounded floating menu,
@@ -641,18 +695,13 @@ pub fn studio_combo_box(
         Pos2::new(rect.left() + 8.0 * scale, rect.top() + 1.0),
         Pos2::new(chev_rect.left() - 4.0 * scale, rect.bottom() - 1.0),
     );
-    let mut job = egui::text::LayoutJob::single_section(
-        selected_label.to_owned(),
-        egui::TextFormat {
-            font_id: egui::FontId::proportional(font_sz),
-            color: TEXT_INPUT,
-            ..Default::default()
-        },
+    let (galley, combo_truncated) = layout_elided_line(
+        ui,
+        selected_label,
+        egui::FontId::proportional(font_sz),
+        TEXT_INPUT,
+        label_rect.width(),
     );
-    job.wrap.max_width = label_rect.width().max(12.0);
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    let galley = ui.painter().layout_job(job);
     let text_pos = Pos2::new(
         label_rect.left(),
         label_rect.center().y - galley.size().y * 0.5,
@@ -662,7 +711,10 @@ pub fn studio_combo_box(
         .galley(text_pos, galley, TEXT_INPUT);
 
     let sel_owned = selected_label.to_owned();
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if combo_truncated {
+        resp = resp.on_hover_text(selected_label);
+    }
     resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &sel_owned));
 
     let mut picked = None;
@@ -733,18 +785,13 @@ pub fn studio_combo_box(
                         } else {
                             TEXT_INPUT
                         };
-                        let mut rjob = egui::text::LayoutJob::single_section(
-                            item.clone(),
-                            egui::TextFormat {
-                                font_id: egui::FontId::proportional(12.0),
-                                color: row_fg,
-                                ..Default::default()
-                            },
+                        let (rgalley, row_truncated) = layout_elided_line(
+                            ui,
+                            item,
+                            egui::FontId::proportional(12.0),
+                            row_fg,
+                            text_clip.width().max(20.0),
                         );
-                        rjob.wrap.max_width = text_clip.width().max(20.0);
-                        rjob.wrap.max_rows = 1;
-                        rjob.wrap.break_anywhere = true;
-                        let rgalley = ui.painter().layout_job(rjob);
                         let rpos = Pos2::new(
                             text_clip.left(),
                             text_clip.center().y - rgalley.size().y * 0.5,
@@ -762,7 +809,10 @@ pub fn studio_combo_box(
                         }
 
                         let item_owned = item.clone();
-                        let row_resp = row_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let mut row_resp = row_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if row_truncated {
+                            row_resp = row_resp.on_hover_text(item);
+                        }
                         row_resp.widget_info(move || {
                             egui::WidgetInfo::selected(egui::Role::Button, true, is_sel, &item_owned)
                         });

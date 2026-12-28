@@ -13,7 +13,7 @@ use crate::ui::theme::{
     RUN_BTN_BORDER, RUN_BTN_HOVER_BG, RUN_BTN_HOVER_BORDER, RUN_BTN_TEXT, STOP_BTN_BG,
     STOP_BTN_BORDER, STOP_BTN_HOVER_BG, STOP_BTN_HOVER_BORDER, STOP_BTN_TEXT,
     TAB_ACCENT_HEX_COLORS, TEXT_INPUT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, WIN_CLOSE_PRESSED,
-    WIN_CLOSE_RED, studio_button, studio_menu_separator,
+    WIN_CLOSE_RED, layout_elided_line, studio_button, studio_menu_separator,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -513,18 +513,13 @@ fn show_workflow_tabs(
                             Pos2::new(close_rect.left() - 8.0, tab_rect.bottom()),
                         );
                         let text_col = if is_active { TEXT_PRIMARY } else { TEXT_MUTED };
-                        let mut job = egui::text::LayoutJob::single_section(
-                            title.clone(),
-                            egui::TextFormat {
-                                font_id: egui::FontId::proportional(12.0),
-                                color: text_col,
-                                ..Default::default()
-                            },
+                        let (galley, _) = layout_elided_line(
+                            ui,
+                            &title,
+                            egui::FontId::proportional(12.0),
+                            text_col,
+                            label_clip.width(),
                         );
-                        job.wrap.max_width = label_clip.width().max(12.0);
-                        job.wrap.max_rows = 1;
-                        job.wrap.break_anywhere = true;
-                        let galley = ui.painter().layout_job(job);
                         let text_pos = Pos2::new(
                             label_clip.left(),
                             label_clip.center().y - galley.size().y * 0.5,
@@ -554,6 +549,7 @@ fn show_workflow_tabs(
                             },
                         );
                         let close_tip = format!("Close {title}");
+                        let close_resp = close_resp.on_hover_text(&close_tip);
                         close_resp.widget_info(move || {
                             egui::WidgetInfo::labeled(egui::Role::Button, true, &close_tip)
                         });
