@@ -1,0 +1,620 @@
+use egui::Vec2;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use phonoodle::core::NodeType;
+use phonoodle::ui::PhonoodleApp;
+use phonoodle::ui::state::PaletteDragPayload;
+
+fn test_harness() -> Harness<'static, PhonoodleApp> {
+    Harness::builder()
+        .allow_missing_glyphs()
+        .with_size(Vec2::new(1380.0, 820.0))
+        .build_eframe(|cc| PhonoodleApp::new_headless(&cc.egui_ctx))
+}
+
+fn has_label(harness: &Harness<'_, PhonoodleApp>, lbl: &str) -> bool {
+    harness.query_all_by_label(lbl).next().is_some()
+}
+
+fn count_label(harness: &Harness<'_, PhonoodleApp>, lbl: &str) -> usize {
+    harness.query_all_by_label(lbl).count()
+}
+
+#[test]
+fn parity_titlebar_docks_and_all_palette_pages() {
+    let mut harness = test_harness();
+    harness.step();
+
+    // 1. Single-row title bar chrome (Menus + Tab + '+' + Action buttons)
+    for lbl in ["File", "Edit", "View", "Engine", "Untitled Workflow", "Save", "Refresh", "Run"] {
+        assert!(has_label(&harness, lbl), "missing titlebar label: {lbl}");
+    }
+    // Two '+' buttons exist: Titlebar New Tab & Floating Canvas Zoom In
+    assert_eq!(count_label(&harness, "+"), 2);
+
+    // 2. Status bar toggles match Python exact text ("Node Palette" and "Terminal")
+    assert!(has_label(&harness, "Node Palette"));
+    assert!(has_label(&harness, "Terminal"));
+
+    // 3. Floating bottom-right canvas zoom bar
+    for lbl in ["Fit", "−", "100%", "+"] {
+        assert!(has_label(&harness, lbl), "missing floating bar button: {lbl}");
+    }
+
+    // 4. Left Palette Dock: Page 1 (Nodes) — sections & nodes
+    assert!(has_label(&harness, "Palette & Sources"));
+    for section in ["SOURCE NODES", "PROCESSING NODES", "OUTPUT NODES"] {
+        assert!(has_label(&harness, section), "missing section: {section}");
+    }
+    for node_title in [
+        "Application Audio Capture",
+        "System Audio Capture",
+        "Audio Player",
+        "Volume Control",
+        "Equalizer",
+        "Physical Device Output",
+        "File Recording Output",
+    ] {
+        assert!(has_label(&harness, node_title), "missing palette node: {node_title}");
+    }
+
+    // 5. Left Palette Dock: Page 2 (Devices)
+    harness.get_by_label("Devices").click();
+    harness.step();
+    assert_eq!(harness.state().ui_state.palette_tab, 1);
+
+    // 6. Left Palette Dock: Page 3 (Apps) — filter + audio-only checkbox
+    harness.get_by_label("Apps").click();
+    harness.step();
+    assert_eq!(harness.state().ui_state.palette_tab, 2);
+    assert!(has_label(&harness, "Audio-producing sessions only"));
+
+    // 7. Toggle docks open/closed via status strip matching Python
+    harness.get_by_label("Node Palette").click();
+    harness.step();
+    assert!(!harness.state().ui_state.palette_visible);
+    harness.get_by_label("Node Palette").click();
+    harness.step();
+    assert!(harness.state().ui_state.palette_visible);
+
+    harness.get_by_label("Terminal").click();
+    harness.step();
+    assert!(!harness.state().ui_state.terminal_visible);
+    harness.get_by_label("Terminal").click();
+    harness.step();
+    assert!(harness.state().ui_state.terminal_visible);
+}
+
+#[test]
+fn vscode_dock_geometry_and_toggle_bounds() {
+    let mut harness = test_harness();
+    harness.step();
+
+    // VS Code dock layout: Left Node Palette runs full height to the status bar;
+    // Bottom Terminal starts cleanly to the right of Node Palette and never overlaps it.
+    let pal_rect = harness.state().last_palette_rect;
+    let term_rect = harness.state().last_terminal_rect;
+    assert!(
+        term_rect.min.x >= pal_rect.max.x - 1.0,
+        "expected Terminal left ({:.1}) to sit to the right of Palette ({:.1})",
+        term_rect.min.x,
+        pal_rect.max.x
+    );
+    assert!(
+        (pal_rect.max.y - term_rect.max.y).abs() <= 1.0,
+        "expected Palette bottom ({:.1}) and Terminal bottom ({:.1}) to both align with status bar",
+        pal_rect.max.y,
+        term_rect.max.y
+    );
+
+    harness.get_by_label("Terminal").click();
+    harness.step();
+    let pal_bottom_closed = harness.state().last_palette_rect.max.y;
+    assert!(
+        (pal_bottom_closed - pal_rect.max.y).abs() <= 1.0,
+        "expected Palette height to stay full-height regardless of Terminal ({pal_bottom_closed:.1} vs {:.1})",
+        pal_rect.max.y
+    );
+    harness.get_by_label("Terminal").click();
+    harness.step();
+
+    // When Node Palette is hidden, Terminal spans full width to x = 0
+    harness.get_by_label("Node Palette").click();
+    harness.step();
+    assert!(!harness.state().ui_state.palette_visible);
+    assert!(
+        harness.state().last_terminal_rect.min.x <= 1.0,
+        "expected Terminal to span full width when Palette is hidden (min.x={:.1})",
+        harness.state().last_terminal_rect.min.x
+    );
+    harness.get_by_label("Node Palette").click();
+    harness.step();
+    assert!(harness.state().ui_state.palette_visible);
+}
+
+#[test]
+fn parity_node_cards_and_all_bottom_terminal_pages() {
+    let mut harness = test_harness();
+    {
+        let app = harness.state_mut();
+        let tab = &mut app.tabs[0];
+        let p = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::AudioPlayer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-360.0, -120.0),
+        );
+        let eq = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::Equalizer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-40.0, -120.0),
+        );
+        let out = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::SpeakerOutput,
+                device_id: Some("test://sink".to_owned()),
+                device_name: Some("Test Headphones".to_owned()),
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(260.0, -120.0),
+        );
+        let before = tab.project.clone();
+        tab.project.add_connection(p, 0, eq, 0).expect("p->eq");
+        tab.project.add_connection(eq, 0, out, 0).expect("eq->out");
+        tab.commit_edit("Wire Player -> EQ -> Output", before);
+    }
+
+    harness.step();
+
+    // Appears in BOTH node card headers AND Meters table rows (2 instances each)
+    assert_eq!(count_label(&harness, "#1 Audio Player"), 2);
+    assert_eq!(count_label(&harness, "#2 Equalizer"), 2);
+    assert_eq!(count_label(&harness, "#3 Physical Device Output"), 2);
+
+    // AudioPlayer exact controls (Play button + Loop: Off + Ready)
+    assert!(has_label(&harness, "Play"));
+    assert!(has_label(&harness, "Loop: Off"));
+    assert!(has_label(&harness, "Ready"));
+
+    // Equalizer horizontal bands matching Python (`EQ_BAND_LABELS`)
+    assert!(has_label(&harness, "Band Gains (-12 to +12 dB)"));
+    for band in phonoodle::core::EQ_BAND_LABELS {
+        assert!(has_label(&harness, band), "missing EQ band: {band}");
+    }
+
+    // SpeakerOutput exact controls (Device, Volume, 100%, Mute)
+    assert!(has_label(&harness, "Device"));
+    assert!(has_label(&harness, "Volume"));
+    assert!(has_label(&harness, "Mute"));
+    assert_eq!(count_label(&harness, "100%"), 2); // Canvas floating zoom + Volume readout
+
+    // Terminal Page 1: Meters
+    for col in ["Node", "Left Peak", "Right Peak", "XRUNs"] {
+        assert!(has_label(&harness, col), "missing Meters column: {col}");
+    }
+
+    // Terminal Page 2: Active Connections
+    harness.get_by_label("Active Connections").click();
+    harness.step();
+    for col in ["Source Node", "Out Port", "Dest Node", "In Port", "Disconnect"] {
+        assert!(has_label(&harness, col), "missing Connections label: {col}");
+    }
+
+    // Terminal Page 3: Engine & Devices
+    harness.get_by_label("Engine & Devices").click();
+    harness.step();
+    for col in ["Device Name", "Direction", "Rate", "Kind"] {
+        assert!(has_label(&harness, col), "missing Engine & Devices col: {col}");
+    }
+
+    // Terminal Page 4: Logs (no Clear button in Terminal Logs tab)
+    harness.get_by_label("Logs").click();
+    harness.step();
+    assert_eq!(harness.state().ui_state.terminal_tab, 3);
+    assert!(has_label(&harness, "Engine & Session Logs"));
+    assert!(!has_label(&harness, "Clear"));
+
+    // Undo connection check
+    harness.state_mut().tabs[0].undo_edit();
+    harness.step();
+    assert_eq!(harness.state().tabs[0].project.connections.len(), 0);
+}
+
+fn settle(harness: &mut Harness<'_, PhonoodleApp>) {
+    harness.step();
+    harness.step();
+}
+
+#[test]
+fn interactive_buttons_and_discrete_wheel_zoom() {
+    let mut harness = test_harness();
+    {
+        let app = harness.state_mut();
+        let tab = &mut app.tabs[0];
+        let p = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::AudioPlayer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-280.0, -90.0),
+        );
+        let out = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::SpeakerOutput,
+                device_id: Some("test://sink".to_owned()),
+                device_name: Some("Test Headphones".to_owned()),
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(140.0, -90.0),
+        );
+        let before = tab.project.clone();
+        tab.project.add_connection(p, 0, out, 0).expect("p->out");
+        tab.commit_edit("Connect Player -> Output", before);
+    }
+    settle(&mut harness);
+
+    // 1. Titlebar '+' creates a second workflow tab, and clicking tab headers switches active_tab
+    let plus_boxes: Vec<_> = harness.query_all_by_label("+").collect();
+    assert_eq!(plus_boxes.len(), 2);
+    // Titlebar '+' has smaller y (y < 60) than floating zoom '+' (bottom-right canvas)
+    let titlebar_plus = plus_boxes
+        .iter()
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("titlebar plus");
+    titlebar_plus.click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), 2);
+    assert_eq!(harness.state().active_tab, 1);
+    assert!(has_label(&harness, "Untitled Workflow 2"));
+
+    let t0 = harness.get_by_label("Untitled Workflow *").rect();
+    let t1 = harness.get_by_label("Untitled Workflow 2").rect();
+    assert!(
+        t1.min.x >= t0.max.x && t0.width() >= 150.0 && t1.width() >= 150.0,
+        "expected non-overlapping atomic workflow tabs: t0={t0:?} t1={t1:?}"
+    );
+
+    harness.get_by_label("Untitled Workflow *").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().active_tab, 0);
+
+    // 2. Titlebar Run -> Stop -> Run toggles engine state cleanly
+    harness.get_by_label("Run").click();
+    settle(&mut harness);
+    assert!(harness.state().tabs[0].engine.is_running());
+    assert!(has_label(&harness, "Stop"));
+
+    harness.get_by_label("Stop").click();
+    settle(&mut harness);
+    assert!(!harness.state().tabs[0].engine.is_running());
+    assert!(has_label(&harness, "Run"));
+
+    // 3. Titlebar Refresh updates catalogs cleanly without error
+    harness.get_by_label("Refresh").click();
+    settle(&mut harness);
+
+    // 4. Floating canvas zoom bar ('+', '−', '100%', 'Fit')
+    assert!((harness.state().tabs[0].view.zoom - 1.0).abs() < 1e-4);
+    let canvas_plus = harness
+        .query_all_by_label("+")
+        .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("canvas plus");
+    canvas_plus.click();
+    settle(&mut harness);
+    assert!((harness.state().tabs[0].view.zoom - 1.15).abs() < 1e-3);
+
+    harness.get_by_label("−").click();
+    settle(&mut harness);
+    assert!((harness.state().tabs[0].view.zoom - 1.0).abs() < 1e-3);
+
+    harness.get_by_label("−").click();
+    settle(&mut harness);
+    assert!((harness.state().tabs[0].view.zoom - (1.0 / 1.15)).abs() < 1e-3);
+
+    harness.get_by_label("87%").click();
+    settle(&mut harness);
+    assert!((harness.state().tabs[0].view.zoom - 1.0).abs() < 1e-4);
+
+    // 5. Discrete MouseWheel event zooms by EXACTLY 1.15x per notch (no smooth-scroll overshoot)
+    let canvas_center = egui::pos2(760.0, 260.0);
+    {
+        let input = harness.input_mut();
+        input.events.push(egui::Event::PointerMoved(canvas_center));
+        input.events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 3.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    // Step multiple frames to confirm smooth_scroll doesn't accumulate extra zoom on subsequent frames
+    harness.step();
+    harness.step();
+    harness.step();
+    assert!(
+        (harness.state().tabs[0].view.zoom - 1.15).abs() < 1e-3,
+        "expected exact 1.15x zoom after 1 wheel notch, got {}",
+        harness.state().tabs[0].view.zoom
+    );
+
+    {
+        let input = harness.input_mut();
+        input.events.push(egui::Event::PointerMoved(canvas_center));
+        input.events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -3.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    settle(&mut harness);
+    assert!(
+        (harness.state().tabs[0].view.zoom - 1.0).abs() < 1e-3,
+        "expected exact 1.0x zoom after reversing 1 notch, got {}",
+        harness.state().tabs[0].view.zoom
+    );
+
+    harness.get_by_label("Fit").click();
+    settle(&mut harness);
+
+    // Reset zoom to 100% via the current zoom percentage button
+    let pct_lbl = format!("{}%", (harness.state().tabs[0].view.zoom * 100.0).round() as u32);
+    harness.get_by_label(&pct_lbl).click();
+    settle(&mut harness);
+}
+
+#[test]
+fn interactive_node_controls_popup_and_docks() {
+    let mut harness = test_harness();
+    {
+        let app = harness.state_mut();
+        let tab = &mut app.tabs[0];
+        let p = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::AudioPlayer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-280.0, -90.0),
+        );
+        let out = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::SpeakerOutput,
+                device_id: Some("test://sink".to_owned()),
+                device_name: Some("Test Headphones".to_owned()),
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(140.0, -90.0),
+        );
+        let before = tab.project.clone();
+        tab.project.add_connection(p, 0, out, 0).expect("p->out");
+        tab.commit_edit("Connect Player -> Output", before);
+    }
+    settle(&mut harness);
+
+    // 6. Node interactive controls: Loop: Off -> Loop: On, Mute toggle, Undo/Redo via Edit menu
+    harness.get_by_label("Loop: Off").click();
+    settle(&mut harness);
+    assert!(has_label(&harness, "Loop: On"));
+
+    // Click Device ComboBox '<Unassigned>' / 'Test Headphones' and assert left-aligned popup opens
+    let combo_lbl = if has_label(&harness, "[OFFLINE] Test Headphones") {
+        "[OFFLINE] Test Headphones"
+    } else if has_label(&harness, "Test Headphones") {
+        "Test Headphones"
+    } else {
+        "<Unassigned>"
+    };
+    harness.query_all_by_label(combo_lbl).next().expect("device combo").click();
+    settle(&mut harness);
+    assert!(
+        harness.query_all_by_label("<Unassigned>").count() >= 1,
+        "expected ComboBox popup items to appear"
+    );
+    // Select '<Unassigned>' from open popup to confirm popup clicks assign device & close cleanly
+    harness
+        .query_all_by_label("<Unassigned>")
+        .next()
+        .expect("popup <Unassigned> item")
+        .click();
+    settle(&mut harness);
+    assert!(
+        harness.state().tabs[0]
+            .project
+            .nodes
+            .values()
+            .any(|n| n.device_id.is_empty()),
+        "expected device_id reset after selecting <Unassigned> in popup"
+    );
+    harness
+        .query_all_by_label("Mute")
+        .max_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x))
+        .expect("canvas node Mute checkbox")
+        .click();
+    settle(&mut harness);
+    let muted_any = harness.state().tabs[0]
+        .project
+        .nodes
+        .values()
+        .any(|n| n.muted);
+    assert!(muted_any);
+
+    // Undo Mute via Edit -> Undo (also assert Group Selected Nodes was removed)
+    harness.get_by_label("Edit").click();
+    settle(&mut harness);
+    assert!(
+        !has_label(&harness, "Group Selected Nodes"),
+        "Group Selected Nodes should be removed from Edit menu"
+    );
+    harness
+        .query_all_by_label("Undo Toggle Mute")
+        .next()
+        .or_else(|| harness.query_all_by_label("Undo Mute").next())
+        .expect("Undo Mute menu item")
+        .click();
+    settle(&mut harness);
+    assert!(harness.state().tabs[0].project.nodes.values().all(|n| !n.muted));
+
+    // Confirm File menu opens with Antigravity-style clean items & no separate Player Stop button exists
+    let file_menu_btn = harness
+        .query_all_by_label("File")
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("File menu button");
+    file_menu_btn.click();
+    settle(&mut harness);
+    assert!(has_label(&harness, "New Workflow"));
+    assert!(has_label(&harness, "Save Workflow"));
+    assert!(has_label(&harness, "Close Workflow Tab"));
+    assert!(!has_label(&harness, "Exit"));
+    assert!(!has_label(&harness, "Stop audio playback"));
+    let file_menu_btn = harness
+        .query_all_by_label("File")
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("File menu button");
+    file_menu_btn.click();
+    settle(&mut harness);
+
+    // 7. Palette Apps checkbox & Terminal Active Connections Disconnect button
+    harness.get_by_label("Apps").click();
+    settle(&mut harness);
+    assert!(!harness.state().tabs[0].apps_audio_only);
+    harness.get_by_label("Audio-producing sessions only").click();
+    settle(&mut harness);
+    assert!(harness.state().tabs[0].apps_audio_only);
+
+    harness.get_by_label("Active Connections").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs[0].project.connections.len(), 1);
+    harness.get_by_label("Disconnect").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs[0].project.connections.len(), 0);
+
+    // 8. Close dirty tab via File -> Close Workflow Tab opens custom Unsaved Workflow Changes modal
+    let file_menu_btn = harness
+        .query_all_by_label("File")
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("File menu button");
+    file_menu_btn.click();
+    settle(&mut harness);
+    harness.get_by_label("Close Workflow Tab").click();
+    settle(&mut harness);
+    assert!(has_label(&harness, "Unsaved Workflow Changes"));
+    assert!(has_label(&harness, "Save"));
+    assert!(has_label(&harness, "Don't Save"));
+    assert!(has_label(&harness, "Cancel"));
+    harness.get_by_label("Cancel").click();
+    settle(&mut harness);
+    assert!(!has_label(&harness, "Unsaved Workflow Changes"));
+}
+
+#[test]
+fn parity_wire_replace_node_body_select_and_sequential_tabs() {
+    let mut harness = test_harness();
+    {
+        let app = harness.state_mut();
+        let tab = &mut app.tabs[0];
+        let p = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::AudioPlayer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-280.0, -90.0),
+        );
+        let v = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::Volume,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-280.0, 90.0),
+        );
+        let out = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::SpeakerOutput,
+                device_id: Some("test://sink".to_owned()),
+                device_name: Some("Test Headphones".to_owned()),
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(140.0, 0.0),
+        );
+        assert!(tab.connect_or_replace_wire(p, 0, out, 0, None).is_ok());
+        // Replacing occupied single-input port succeeds cleanly and creates an undo step
+        assert!(tab.connect_or_replace_wire(v, 0, out, 0, None).is_ok());
+        assert_eq!(tab.project.connections.len(), 1);
+        assert_eq!(tab.project.connections[0].src_node, v);
+
+        tab.undo_edit();
+        assert_eq!(tab.project.connections.len(), 1);
+        assert_eq!(tab.project.connections[0].src_node, p);
+
+        // Selecting a VirtualOutput with empty device_id accounts for missing-driver banner height
+        let vo_id = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::VirtualOutput,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(140.0, 160.0),
+        );
+        let (_, h_with_warn) = phonoodle::ui::state::estimate_node_size_with_devices(
+            &tab.project.nodes[&vo_id],
+            false,
+            &[],
+        );
+        let (_, h_no_warn) = phonoodle::ui::state::estimate_node_size_with_devices(
+            &tab.project.nodes[&out],
+            false,
+            &[],
+        );
+        assert!(h_with_warn > h_no_warn + 18.0);
+    }
+    settle(&mut harness);
+
+    // Creating tabs yields unique sequential untitled names without duplicates
+    let click_titlebar_plus = |h: &Harness<'_, PhonoodleApp>| {
+        h.query_all_by_label("+")
+            .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+            .expect("titlebar plus")
+            .click();
+    };
+    click_titlebar_plus(&harness);
+    settle(&mut harness);
+    click_titlebar_plus(&harness);
+    settle(&mut harness);
+    let titles: Vec<String> = harness.state().tabs.iter().map(|t| t.title.clone()).collect();
+    assert_eq!(titles, vec!["Untitled Workflow", "Untitled Workflow 2", "Untitled Workflow 3"]);
+
+    // Confirm workflow tab stays vertically centered at y=19.0 inside the 38px titlebar
+    let t0_rect = harness.get_by_label("Untitled Workflow *").rect();
+    assert!(
+        (t0_rect.center().y - 19.0).abs() <= 1.5 && t0_rect.height() >= 36.0,
+        "expected tab vertically centered in 38px titlebar: {t0_rect:?}"
+    );
+}

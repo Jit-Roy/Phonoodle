@@ -1,32 +1,14 @@
-# Python & Virtual Environments
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-.pytest_cache/
+# Rust / Cargo builds
+target/
+**/*.rs.bk
 
-# CMake / Native Builds
-build/
+# Distribution Staging
 dist/
-out/
-*.dll
-!assets/bin/phonoodle_engine.dll
-*.exe
-*.lib
-*.exp
-*.pdb
-*.ilk
-*.obj
-*.tlog
-*.log
-*.lastbuildstate
+.pytest_cache
 
-# Local Runtime / Editor Logs & Artifacts
+# Local Runtime & Editor Artifacts
 .phonoodle_err.txt
 .vscode/
 .vs/
 *.user
 *.phonoodle
-rust/
