@@ -29,4 +29,4 @@ out/
 .vs/
 *.user
 *.phonoodle
-
+rust/

@@ -141,6 +141,7 @@ _UI_SVG_MAP: Dict[str, str] = {
     "play_btn": "ui/play_btn.svg",
     "stop_btn": "ui/stop_btn.svg",
     "player_play": "ui/player_play.svg",
+    "player_pause": "ui/player_pause.svg",
     "player_stop": "ui/player_stop.svg",
     "folder": "ui/folder.svg",
     "chevron_down": "ui/chevron_down.svg",

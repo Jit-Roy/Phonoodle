@@ -162,24 +162,29 @@ QMenuBar::item:selected {{
     color: {COMFY_TEXT_PRIMARY};
 }}
 QMenu {{
-    background-color: {COMFY_MENU_BG};
+    background-color: #1E1D1B;
     color: {COMFY_TEXT_INPUT};
-    border: 1px solid {COMFY_BORDER};
-    border-radius: 7px;
-    padding: 4px;
+    border: 1px solid #3D3934;
+    border-radius: 8px;
+    padding: 5px;
 }}
 QMenu::item {{
-    padding: 6px 22px 6px 10px;
+    padding: 6px 28px 6px 10px;
     border-radius: 5px;
+    margin: 1px 0px;
 }}
 QMenu::item:selected {{
-    background-color: {COMFY_SURFACE_ELEVATED};
-    color: {COMFY_TEXT_PRIMARY};
+    background-color: #2F2B27;
+    color: #FFFFFF;
+}}
+QMenu::item:disabled {{
+    color: #635E58;
+    background-color: transparent;
 }}
 QMenu::separator {{
     height: 1px;
-    background: {COMFY_STROKE};
-    margin: 4px 8px;
+    background: #302D29;
+    margin: 5px 8px;
 }}
 
 /* Workflow Tab & Action Bar (Row 2) */

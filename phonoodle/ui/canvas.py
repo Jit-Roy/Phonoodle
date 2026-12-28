@@ -144,60 +144,60 @@ class _FloatingComboPopup(QFrame):
         self.setObjectName("FloatingComboPopup")
         self.setStyleSheet("""
             QFrame#FloatingComboPopup {
-                background-color: #1B1B1B;
-                border: 1px solid #424242;
-                border-radius: 4px;
+                background-color: #1E1D1B;
+                border: 1px solid #3D3934;
+                border-radius: 8px;
             }
             QLineEdit {
-                background-color: #161616;
-                color: #EDEDED;
-                border: 1px solid #424242;
-                border-radius: 3px;
-                padding: 2px 6px;
+                background-color: #161514;
+                color: #E4E0DA;
+                border: 1px solid #35322E;
+                border-radius: 5px;
+                padding: 4px 8px;
                 font-size: 11px;
             }
             QLineEdit:focus {
-                border-color: #8A8A8A;
+                border-color: #6B655D;
             }
             QListWidget, QListWidget QWidget {
-                background-color: #1B1B1B;
+                background-color: #1E1D1B;
                 border: none;
-                color: #EDEDED;
+                color: #E4E0DA;
                 outline: none;
             }
             QListWidget::item {
-                height: 24px;
-                padding: 0px 6px;
-                border-radius: 3px;
+                height: 26px;
+                padding: 0px 10px;
+                border-radius: 5px;
                 margin: 0px;
-                color: #EDEDED;
+                color: #E4E0DA;
                 background: transparent;
             }
             QListWidget::item:hover {
-                background-color: #252525;
+                background-color: #2F2B27;
                 color: #FFFFFF;
             }
             QListWidget::item:selected {
-                background-color: #383838;
+                background-color: #38332D;
                 color: #FFFFFF;
             }
             QListWidget::item:selected:hover {
-                background-color: #404040;
+                background-color: #3F3932;
                 color: #FFFFFF;
             }
             QScrollBar:vertical {
-                background: #141414;
+                background: #181715;
                 width: 6px;
                 margin: 0px;
                 border-radius: 3px;
             }
             QScrollBar::handle:vertical {
-                background: #383838;
+                background: #383430;
                 min-height: 20px;
                 border-radius: 3px;
             }
             QScrollBar::handle:vertical:hover {
-                background: #606060;
+                background: #5A544E;
             }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
                 height: 0px;
@@ -205,8 +205,8 @@ class _FloatingComboPopup(QFrame):
         """)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(3, 3, 3, 3)
-        layout.setSpacing(2)
+        layout.setContentsMargins(5, 5, 5, 5)
+        layout.setSpacing(4)
 
         if combo.count() > 7:
             self.search = QLineEdit(self)
@@ -227,7 +227,7 @@ class _FloatingComboPopup(QFrame):
         for i in range(combo.count()):
             it = QListWidgetItem(combo.itemText(i), self.list_widget)
             it.setData(Qt.ItemDataRole.UserRole, combo.itemData(i))
-            it.setSizeHint(QSize(0, 24))
+            it.setSizeHint(QSize(0, 26))
 
         cur = combo.currentIndex()
         if 0 <= cur < self.list_widget.count():
@@ -680,7 +680,6 @@ class NodeItem(QGraphicsObject):
         self.btn_player_browse: Optional[QPushButton] = None
         self.btn_player_play: Optional[QPushButton] = None
         self.btn_player_loop: Optional[QPushButton] = None
-        self.btn_player_stop: Optional[QPushButton] = None
         self.lbl_player_status: Optional[QLabel] = None
 
         self.setFlags(
@@ -877,7 +876,7 @@ class NodeItem(QGraphicsObject):
             f_row.addWidget(self.btn_player_browse)
             lay.addLayout(f_row)
 
-            # Row 2: Play Switch, Loop Toggle, Stop
+            # Row 2: Play/Pause Switch, Loop Toggle
             act_row = QHBoxLayout()
             act_row.setContentsMargins(0, 0, 0, 0)
             act_row.setSpacing(6)
@@ -885,10 +884,11 @@ class NodeItem(QGraphicsObject):
             self.btn_player_play = QPushButton("Play", root)
             self.btn_player_play.setIcon(ui_icon("player_play", 11))
             self.btn_player_play.setIconSize(QSize(11, 11))
-            self.btn_player_play.setToolTip("Play switch: triggers audio playback immediately every time it is clicked.")
+            self.btn_player_play.setMinimumWidth(68)
+            self.btn_player_play.setToolTip("Play / Pause audio playback")
             self.btn_player_play.setStyleSheet(
                 "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
-                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
+                "border: none; border-radius: 5px; padding: 4px 10px; font-size: 11px; }"
                 "QPushButton:hover { background-color: #F5A03B; }"
             )
             self.btn_player_play.clicked.connect(self._on_player_play_clicked)
@@ -898,21 +898,8 @@ class NodeItem(QGraphicsObject):
             self._update_loop_btn_style()
             self.btn_player_loop.clicked.connect(self._on_player_loop_clicked)
 
-            self.btn_player_stop = QPushButton(root)
-            self.btn_player_stop.setIcon(ui_icon("player_stop", 11))
-            self.btn_player_stop.setIconSize(QSize(11, 11))
-            self.btn_player_stop.setFixedSize(26, 24)
-            self.btn_player_stop.setToolTip("Stop audio playback")
-            self.btn_player_stop.setStyleSheet(
-                "QPushButton { background-color: #2A2724; border: 1px solid #383430; "
-                "border-radius: 5px; padding: 2px; }"
-                "QPushButton:hover { background-color: #383430; }"
-            )
-            self.btn_player_stop.clicked.connect(self._on_player_stop_clicked)
-
             act_row.addWidget(self.btn_player_play)
             act_row.addWidget(self.btn_player_loop)
-            act_row.addWidget(self.btn_player_stop)
 
             self.lbl_player_status = QLabel("Ready", root)
             self.lbl_player_status.setStyleSheet("color: #9E9890; font-size: 10px;")
@@ -923,6 +910,7 @@ class NodeItem(QGraphicsObject):
             from phonoodle.player_service import get_player_manager
             pm = get_player_manager()
             pm.playback_started.connect(self._on_player_manager_started)
+            pm.playback_paused.connect(self._on_player_manager_paused)
             pm.playback_progress.connect(self._on_player_manager_progress)
             pm.playback_finished.connect(self._on_player_manager_finished)
             pm.playback_stopped.connect(self._on_player_manager_stopped)
@@ -1278,6 +1266,9 @@ class NodeItem(QGraphicsObject):
             "Audio Files (*.wav *.mp3 *.flac *.ogg *.m4a *.aiff);;All Files (*.*)",
         )
         if path:
+            if path != self.model.file_path:
+                from phonoodle.player_service import get_player_manager
+                get_player_manager().stop(self.canvas.engine, self.model.id)
             self.model.file_path = path
             if self.edit_player_file is not None:
                 self.edit_player_file.setText(os.path.basename(path))
@@ -1294,7 +1285,7 @@ class NodeItem(QGraphicsObject):
                 return
         from phonoodle.player_service import get_player_manager
         pm = get_player_manager()
-        pm.play(
+        pm.toggle_play_pause(
             engine=self.canvas.engine,
             node_id=self.model.id,
             file_path=self.model.file_path,
@@ -1326,22 +1317,42 @@ class NodeItem(QGraphicsObject):
                 "QPushButton:hover { background-color: #34302C; color: #F3EFEA; }"
             )
 
-    def _on_player_stop_clicked(self) -> None:
-        from phonoodle.player_service import get_player_manager
-        get_player_manager().stop(self.canvas.engine, self.model.id)
+    def _set_player_button_playing(self, playing: bool) -> None:
+        if self.btn_player_play is None:
+            return
+        if playing:
+            self.btn_player_play.setText("Pause")
+            self.btn_player_play.setIcon(ui_icon("player_pause", 11))
+            self.btn_player_play.setStyleSheet(
+                "QPushButton { background-color: #F5A03B; color: #FFFFFF; font-weight: 600; "
+                "border: none; border-radius: 5px; padding: 4px 10px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #FFB152; }"
+            )
+        else:
+            self.btn_player_play.setText("Play")
+            self.btn_player_play.setIcon(ui_icon("player_play", 11))
+            self.btn_player_play.setStyleSheet(
+                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
+                "border: none; border-radius: 5px; padding: 4px 10px; font-size: 11px; }"
+                "QPushButton:hover { background-color: #F5A03B; }"
+            )
 
     def _on_player_manager_started(self, node_id: int) -> None:
         if node_id != self.model.id:
             return
-        if self.btn_player_play:
-            self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #F5A03B; color: #FFFFFF; font-weight: 600; "
-                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #FFB152; }"
-            )
+        self._set_player_button_playing(True)
         if self.lbl_player_status:
             self.lbl_player_status.setText("Playing")
             self.lbl_player_status.setStyleSheet("color: #58B98D; font-size: 10px;")
+
+    def _on_player_manager_paused(self, node_id: int, p: float) -> None:
+        if node_id != self.model.id:
+            return
+        self._set_player_button_playing(False)
+        if self.lbl_player_status:
+            pct = int(round(p * 100))
+            self.lbl_player_status.setText(f"Paused {pct}%")
+            self.lbl_player_status.setStyleSheet("color: #DFB23B; font-size: 10px;")
 
     def _on_player_manager_progress(self, node_id: int, p: float) -> None:
         if node_id != self.model.id:
@@ -1354,12 +1365,7 @@ class NodeItem(QGraphicsObject):
     def _on_player_manager_finished(self, node_id: int) -> None:
         if node_id != self.model.id:
             return
-        if self.btn_player_play:
-            self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
-                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #F5A03B; }"
-            )
+        self._set_player_button_playing(False)
         if self.lbl_player_status:
             self.lbl_player_status.setText("Finished")
             self.lbl_player_status.setStyleSheet("color: #9E9890; font-size: 10px;")
@@ -1367,25 +1373,15 @@ class NodeItem(QGraphicsObject):
     def _on_player_manager_stopped(self, node_id: int) -> None:
         if node_id != self.model.id:
             return
-        if self.btn_player_play:
-            self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
-                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #F5A03B; }"
-            )
+        self._set_player_button_playing(False)
         if self.lbl_player_status:
-            self.lbl_player_status.setText("Stopped")
+            self.lbl_player_status.setText("Ready")
             self.lbl_player_status.setStyleSheet("color: #9E9890; font-size: 10px;")
 
     def _on_player_manager_error(self, node_id: int, err: str) -> None:
         if node_id != self.model.id:
             return
-        if self.btn_player_play:
-            self.btn_player_play.setStyleSheet(
-                "QPushButton { background-color: #E8922D; color: #FFFFFF; font-weight: 600; "
-                "border: none; border-radius: 5px; padding: 4px 12px; font-size: 11px; }"
-                "QPushButton:hover { background-color: #F5A03B; }"
-            )
+        self._set_player_button_playing(False)
         if self.lbl_player_status:
             short_err = err if len(err) <= 24 else err[:22] + "..."
             self.lbl_player_status.setText(f"Err: {short_err}")

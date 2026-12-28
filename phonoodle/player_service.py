@@ -139,6 +139,7 @@ class AudioPlayerWorker(QThread):
     """Background streaming worker that pushes audio chunks into the engine ring buffer."""
 
     playback_started = Signal(int)             # node_id
+    playback_paused = Signal(int, float)     # node_id, progress (0.0 to 1.0)
     playback_progress = Signal(int, float)     # node_id, progress (0.0 to 1.0)
     playback_finished = Signal(int)            # node_id
     playback_stopped = Signal(int)             # node_id
@@ -151,6 +152,8 @@ class AudioPlayerWorker(QThread):
         audio_data: np.ndarray,
         sample_rate: int = 48000,
         loop: bool = False,
+        start_frame: int = 0,
+        file_path: str = "",
         parent: Optional[QObject] = None,
     ) -> None:
         super().__init__(parent)
@@ -159,9 +162,17 @@ class AudioPlayerWorker(QThread):
         self.audio_data = audio_data
         self.sample_rate = sample_rate
         self.loop = loop
+        self.start_frame = max(0, int(start_frame))
+        self.current_frame = self.start_frame
+        self.file_path = file_path
         self._cancelled = False
+        self._pausing = False
 
     def cancel(self) -> None:
+        self._cancelled = True
+
+    def pause(self) -> None:
+        self._pausing = True
         self._cancelled = True
 
     def set_loop(self, loop: bool) -> None:
@@ -191,7 +202,8 @@ class AudioPlayerWorker(QThread):
 
             chunk_size = 2400  # 50 ms chunks @ 48 kHz
             target_buffer_frames = max(4800, int(round(0.30 * self.sample_rate)))
-            idx = 0
+            idx = min(self.start_frame, total_frames)
+            self.current_frame = idx
             queued_est = 0
 
             _, last_blocks, block_frames = self._read_engine_clock()
@@ -238,10 +250,12 @@ class AudioPlayerWorker(QThread):
 
                 if self.loop:
                     heard_idx = (idx - queued_est) % total_frames
+                    self.current_frame = heard_idx
                     progress = float(heard_idx) / float(total_frames)
                     self.playback_progress.emit(self.node_id, progress)
                 else:
                     heard_idx = min(total_frames, max(0, idx - queued_est))
+                    self.current_frame = heard_idx
                     progress = float(heard_idx) / float(total_frames)
                     self.playback_progress.emit(self.node_id, progress)
 
@@ -255,7 +269,9 @@ class AudioPlayerWorker(QThread):
 
                 self.msleep(20)
 
-            if self._cancelled:
+            if self._pausing:
+                pass
+            elif self._cancelled:
                 self.playback_stopped.emit(self.node_id)
             else:
                 self.playback_finished.emit(self.node_id)
@@ -269,6 +285,7 @@ class AudioPlayerManager(QObject):
     """Singleton manager orchestrating active audio file playback workers."""
 
     playback_started = Signal(int)
+    playback_paused = Signal(int, float)
     playback_progress = Signal(int, float)
     playback_finished = Signal(int)
     playback_stopped = Signal(int)
@@ -277,11 +294,15 @@ class AudioPlayerManager(QObject):
     def __init__(self, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self._active_workers: Dict[int, AudioPlayerWorker] = {}
+        self._paused_state: Dict[int, Tuple[str, int, int]] = {}
         self._cached_audio: Dict[str, Tuple[np.ndarray, int]] = {}
 
     def is_playing(self, node_id: int) -> bool:
         w = self._active_workers.get(node_id)
         return w is not None and w.isRunning()
+
+    def is_paused(self, node_id: int) -> bool:
+        return node_id in self._paused_state
 
     def get_audio_data(self, file_path: str) -> Tuple[np.ndarray, int]:
         """Get preloaded/cached audio data or load it from disk."""
@@ -297,11 +318,9 @@ class AudioPlayerManager(QObject):
         node_id: int,
         file_path: str,
         loop: bool = False,
+        start_frame: int = 0,
     ) -> bool:
-        """Trigger immediate audio playback.
-        
-        Every time play is called, any current stream is cleared and restarts from frame 0 instantly.
-        """
+        """Trigger audio playback starting from start_frame (0 by default)."""
         # Stop existing worker on this node if any
         self.stop(engine, node_id)
 
@@ -309,8 +328,9 @@ class AudioPlayerManager(QObject):
             self.playback_error.emit(node_id, f"File not found: {file_path}")
             return False
 
+        norm_path = os.path.abspath(file_path)
         try:
-            audio_data, sample_rate = self.get_audio_data(file_path)
+            audio_data, sample_rate = self.get_audio_data(norm_path)
         except Exception as exc:
             self.playback_error.emit(node_id, str(exc))
             return False
@@ -321,6 +341,8 @@ class AudioPlayerManager(QObject):
             audio_data=audio_data,
             sample_rate=sample_rate,
             loop=loop,
+            start_frame=start_frame,
+            file_path=norm_path,
             parent=self,
         )
         worker.playback_started.connect(self._on_started)
@@ -328,11 +350,51 @@ class AudioPlayerManager(QObject):
         worker.playback_finished.connect(self._on_finished)
         worker.playback_stopped.connect(self._on_stopped)
         worker.playback_error.connect(self._on_error)
-        worker.finished.connect(lambda: self._cleanup(node_id))
+        worker.finished.connect(lambda w=worker, nid=node_id: self._cleanup_worker(nid, w))
 
         self._active_workers[node_id] = worker
         worker.start()
         return True
+
+    def pause(self, engine: Any, node_id: int) -> None:
+        """Pause playback, preserving the current frame so Play resumes from here."""
+        worker = self._active_workers.pop(node_id, None)
+        if worker is None:
+            return
+        total_frames = max(1, len(worker.audio_data))
+        paused_frame = min(total_frames, max(0, int(worker.current_frame)))
+        norm_path = worker.file_path
+        if worker.isRunning():
+            worker.pause()
+            worker.wait(300)
+            paused_frame = min(total_frames, max(0, int(worker.current_frame)))
+        if engine:
+            try:
+                engine.clear_source_audio(node_id)
+            except Exception:
+                pass
+        if norm_path:
+            self._paused_state[node_id] = (norm_path, paused_frame, len(worker.audio_data))
+        progress = float(paused_frame) / float(total_frames)
+        self.playback_paused.emit(node_id, progress)
+
+    def toggle_play_pause(
+        self,
+        engine: Any,
+        node_id: int,
+        file_path: str,
+        loop: bool = False,
+    ) -> bool:
+        """Toggle between Play/Resume and Pause on a single Play/Pause control."""
+        if self.is_playing(node_id):
+            self.pause(engine, node_id)
+            return True
+        norm_path = os.path.abspath(file_path) if file_path else ""
+        paused = self._paused_state.pop(node_id, None)
+        start_frame = 0
+        if paused is not None and paused[0] == norm_path and paused[1] < paused[2]:
+            start_frame = paused[1]
+        return self.play(engine, node_id, file_path, loop=loop, start_frame=start_frame)
 
     def set_loop(self, node_id: int, loop: bool) -> None:
         """Dynamically toggle looping on a running worker."""
@@ -341,7 +403,8 @@ class AudioPlayerManager(QObject):
             worker.set_loop(loop)
 
     def stop(self, engine: Any, node_id: int) -> None:
-        """Stop playback and clear the engine buffer for this node."""
+        """Stop playback and clear the engine buffer and paused position for this node."""
+        self._paused_state.pop(node_id, None)
         worker = self._active_workers.pop(node_id, None)
         if worker and worker.isRunning():
             worker.cancel()
@@ -353,6 +416,10 @@ class AudioPlayerManager(QObject):
                 pass
         self.playback_stopped.emit(node_id)
 
+    def _cleanup_worker(self, node_id: int, worker: AudioPlayerWorker) -> None:
+        if self._active_workers.get(node_id) is worker:
+            self._active_workers.pop(node_id, None)
+
     def _on_started(self, node_id: int) -> None:
         self.playback_started.emit(node_id)
 
@@ -360,6 +427,7 @@ class AudioPlayerManager(QObject):
         self.playback_progress.emit(node_id, progress)
 
     def _on_finished(self, node_id: int) -> None:
+        self._paused_state.pop(node_id, None)
         self.playback_finished.emit(node_id)
 
     def _on_stopped(self, node_id: int) -> None:
