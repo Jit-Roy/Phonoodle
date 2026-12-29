@@ -19,13 +19,13 @@ use crate::ui::state::{
 };
 use crate::ui::theme::{
     ACCENT_AMBER, ACCENT_AMBER_HOVER, BG_CANVAS, BG_HOVER, BG_PRESSED, BG_SURFACE, BG_SURFACE_CARD,
-    BG_SURFACE_HEADER, BG_WIDGET, BG_WINDOW, BORDER_STRONG, BORDER_SUBTLE, ButtonStyle,
-    LOOP_ON_BG, LOOP_ON_BORDER, LOOP_ON_HOVER_BG, LOOP_ON_TEXT, MenuItem, NODE_BORDER,
+    BG_SURFACE_HEADER, BG_WIDGET, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE,
+    ButtonStyle, LOOP_ON_BG, LOOP_ON_BORDER, LOOP_ON_HOVER_BG, LOOP_ON_TEXT, MenuItem, NODE_BORDER,
     NODE_HEADER_HEIGHT, NODE_PORT_ROW_HEIGHT, PORT_INPUT_COLOR, PORT_OUTPUT_COLOR, PORT_RADIUS,
-    STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT, TEXT_PRIMARY, TEXT_SECONDARY,
-    WIDGET_OUTLINE, WIRE_ACTIVE_COLOR, WIRE_IDLE_COLOR, node_accent_color, studio_button,
-    studio_checkbox, studio_combo_box, studio_menu_separator, studio_slider,
-    studio_truncated_label,
+    STATUS_GREEN, STATUS_RED, STATUS_YELLOW, STOP_BTN_BG, STOP_BTN_BORDER, STOP_BTN_HOVER_BG,
+    STOP_BTN_HOVER_BORDER, TEXT_INPUT, TEXT_PRIMARY, TEXT_SECONDARY, WIDGET_OUTLINE,
+    WIRE_ACTIVE_COLOR, WIRE_IDLE_COLOR, node_accent_color, studio_button, studio_checkbox,
+    studio_combo_box, studio_menu_separator, studio_slider, studio_truncated_label,
 };
 
 #[must_use]
@@ -96,15 +96,24 @@ fn point_near_bezier(p: Pos2, p0: Pos2, p3: Pos2, zoom: f32) -> bool {
     false
 }
 
-/// Renders the infinite pan/zoom node patchbay canvas, floating zoom bar, and node/wire interactions.
+#[derive(Default)]
+pub struct CanvasAction {
+    pub copy_requested: bool,
+    pub paste_requested: bool,
+    pub save_requested: bool,
+    pub refresh_requested: bool,
+    pub toggle_engine_requested: bool,
+}
+
+/// Renders the infinite pan/zoom node patchbay canvas, floating top-right action bar,
+/// floating bottom-right zoom bar, and node/wire interactions.
 pub fn show_patchbay_canvas(
     ui: &mut Ui,
     tab: &mut WorkflowTabState,
     active_drag: &mut Option<PaletteDragPayload>,
     clipboard_has_data: bool,
-    copy_requested: &mut bool,
-    paste_requested: &mut bool,
-) {
+) -> CanvasAction {
+    let mut action = CanvasAction::default();
     let rect = ui.available_rect_before_wrap();
     tab.canvas_rect_size = rect.size();
     let canvas_resp = ui.allocate_rect(rect, Sense::click_and_drag());
@@ -141,19 +150,115 @@ pub fn show_patchbay_canvas(
         &canvas_resp,
         tab,
         clipboard_has_data,
-        copy_requested,
-        paste_requested,
+        &mut action.copy_requested,
+        &mut action.paste_requested,
     );
+    show_floating_canvas_actions(ui, rect, tab, &mut action);
     show_floating_canvas_bar(ui, rect, tab);
+    action
+}
+
+fn show_floating_canvas_actions(
+    ui: &mut Ui,
+    canvas_rect: Rect,
+    tab: &WorkflowTabState,
+    action: &mut CanvasAction,
+) {
+    let btn_sz = Vec2::new(30.0, 26.0);
+    let gap = 6.0;
+    egui::Area::new(ui.make_persistent_id("canvas_floating_actions"))
+        .pivot(egui::Align2::RIGHT_TOP)
+        .fixed_pos(Pos2::new(canvas_rect.right() - 10.0, canvas_rect.top() + 10.0))
+        .order(Order::Foreground)
+        .show(ui.ctx(), |ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.horizontal(|ui| {
+                let icon_btn = |ui: &mut Ui, icon: UiIcon, size: f32, tip: &str| {
+                    let resp = studio_button(
+                        ui,
+                        ButtonStyle {
+                            idle_bg: Color32::from_rgb(0x18, 0x17, 0x16),
+                            hover_bg: BG_HOVER,
+                            pressed_bg: BG_PRESSED,
+                            idle_border: BORDER_STRONG,
+                            hover_border: BORDER_HOVER,
+                            idle_fg: TEXT_INPUT,
+                            hover_fg: TEXT_PRIMARY,
+                            padding: Vec2::ZERO,
+                            min_size: btn_sz,
+                            corner: 6,
+                            enabled: true,
+                        },
+                        ui_icon_image(icon, size),
+                    );
+                    let tip_owned = tip.to_owned();
+                    let resp = resp.on_hover_text(tip);
+                    resp.widget_info(move || {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, &tip_owned)
+                    });
+                    resp
+                };
+
+                if icon_btn(ui, UiIcon::SaveFile, 14.0, "Save Workflow (Ctrl+S)").clicked() {
+                    action.save_requested = true;
+                }
+                if icon_btn(ui, UiIcon::Refresh, 14.0, "Refresh Devices & Processes (F5)").clicked()
+                {
+                    action.refresh_requested = true;
+                }
+
+                let running = tab.stats.running;
+                let (run_icon, run_tip, idle_bg, hov_bg, idle_bdr, hov_bdr) = if running {
+                    (
+                        UiIcon::StopBtn,
+                        "Stop Audio Engine",
+                        STOP_BTN_BG,
+                        STOP_BTN_HOVER_BG,
+                        STOP_BTN_BORDER,
+                        STOP_BTN_HOVER_BORDER,
+                    )
+                } else {
+                    (
+                        UiIcon::PlayMono,
+                        "Start Audio Engine",
+                        Color32::from_rgb(0x18, 0x17, 0x16),
+                        BG_HOVER,
+                        BORDER_STRONG,
+                        BORDER_HOVER,
+                    )
+                };
+                let run_resp = studio_button(
+                    ui,
+                    ButtonStyle {
+                        idle_bg,
+                        hover_bg: hov_bg,
+                        pressed_bg: BG_PRESSED,
+                        idle_border: idle_bdr,
+                        hover_border: hov_bdr,
+                        idle_fg: TEXT_PRIMARY,
+                        hover_fg: Color32::WHITE,
+                        padding: Vec2::ZERO,
+                        min_size: btn_sz,
+                        corner: 6,
+                        enabled: true,
+                    },
+                    ui_icon_image(run_icon, 12.0),
+                );
+                let run_resp = run_resp.on_hover_text(run_tip);
+                run_resp.widget_info(move || {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, run_tip)
+                });
+                if run_resp.clicked() {
+                    action.toggle_engine_requested = true;
+                }
+            });
+        });
 }
 
 fn show_floating_canvas_bar(ui: &mut Ui, canvas_rect: Rect, tab: &mut WorkflowTabState) {
-    let anchor = Pos2::new(canvas_rect.right() - 14.0, canvas_rect.bottom() - 14.0);
     egui::Area::new(ui.make_persistent_id("canvas_floating_bar"))
-        .fixed_pos(Pos2::new(
-            (anchor.x - 168.0).max(canvas_rect.left() + 8.0),
-            (anchor.y - 34.0).max(canvas_rect.top() + 8.0),
-        ))
+        .pivot(egui::Align2::RIGHT_BOTTOM)
+        .fixed_pos(Pos2::new(canvas_rect.right() - 10.0, canvas_rect.bottom() - 10.0))
         .order(Order::Foreground)
         .show(ui.ctx(), |ui| {
             Frame::NONE

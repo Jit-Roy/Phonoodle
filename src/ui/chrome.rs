@@ -8,12 +8,9 @@ use crate::core::UiStateCache;
 use crate::ui::icons::{APP_ICON_SVG, UiIcon, ui_icon_image};
 use crate::ui::state::WorkflowTabState;
 use crate::ui::theme::{
-    ACCENT_AMBER, BG_CHROME, BG_HOVER, BG_PRESSED, BG_SURFACE_CARD, BORDER_HOVER, BORDER_STRONG,
-    BORDER_SUBTLE, ButtonStyle, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MenuItem, RUN_BTN_BG,
-    RUN_BTN_BORDER, RUN_BTN_HOVER_BG, RUN_BTN_HOVER_BORDER, RUN_BTN_TEXT, STOP_BTN_BG,
-    STOP_BTN_BORDER, STOP_BTN_HOVER_BG, STOP_BTN_HOVER_BORDER, STOP_BTN_TEXT,
-    TAB_ACCENT_HEX_COLORS, TEXT_INPUT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, WIN_CLOSE_PRESSED,
-    WIN_CLOSE_RED, layout_elided_line, studio_button, studio_menu_separator,
+    ACCENT_AMBER, BG_CHROME, BG_HOVER, BG_SURFACE_CARD, BORDER_SUBTLE, ButtonStyle,
+    CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MenuItem, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    WIN_CLOSE_PRESSED, WIN_CLOSE_RED, layout_elided_line, studio_button, studio_menu_separator,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,11 +40,11 @@ pub enum TitlebarCommand {
     ToggleEngine,
 }
 
-/// Renders the integrated single-row Phonoodle title bar matching Python `ComfyTopBar`:
-/// `[Brand 18x18 | File Edit View Engine | | Tabs + | Drag Space | Undo Redo Save Refresh Run | Min Max Close]`.
+/// Renders the compact top Phonoodle title bar:
+/// `[Brand 18x18 | File Edit View Engine | Drag Space | Min Max Close]`.
 pub fn show_title_bar(
     ui: &mut Ui,
-    tabs: &mut [WorkflowTabState],
+    tabs: &[WorkflowTabState],
     active_tab: usize,
     ui_state: &mut UiStateCache,
     has_clipboard: bool,
@@ -64,44 +61,28 @@ pub fn show_title_bar(
     );
 
     let win_ctrl_w = 138.0; // 3 x 46px
-    let actions_w = 340.0; // Undo(28) + Redo(28) + Save(76) + Refresh(90) + Run(80) + 5px gaps
-    let actions_right = (bar_rect.max.x - win_ctrl_w - 8.0).max(bar_rect.min.x + 260.0);
-    let actions_left = (actions_right - actions_w).max(bar_rect.min.x + 220.0);
-    let left_cluster_rect = Rect::from_min_max(
-        bar_rect.min,
-        Pos2::new(actions_left, bar_rect.max.y),
-    );
+    let left_limit = (bar_rect.max.x - win_ctrl_w - 8.0).max(bar_rect.min.x + 120.0);
+    let left_cluster_rect = Rect::from_min_max(bar_rect.min, Pos2::new(left_limit, bar_rect.max.y));
 
-    let mut drag_start_x = left_cluster_rect.min.x + 120.0;
+    let mut drag_start_x = left_cluster_rect.min.x + 220.0;
     ui.scope_builder(egui::UiBuilder::new().max_rect(left_cluster_rect), |ui| {
         ui.set_clip_rect(left_cluster_rect);
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.horizontal_centered(|ui| {
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             ui.add(Image::new(APP_ICON_SVG).fit_to_exact_size(Vec2::splat(18.0)))
                 .on_hover_text("Phonoodle Studio");
-            ui.add_space(4.0);
+            ui.add_space(6.0);
 
             show_menus(ui, &tabs[active_tab], ui_state, has_clipboard, &mut cmd);
-
-            let (sep_r, _) = ui.allocate_exact_size(Vec2::new(8.0, 20.0), Sense::hover());
-            ui.painter().line_segment(
-                [
-                    Pos2::new(sep_r.center().x, sep_r.top()),
-                    Pos2::new(sep_r.center().x, sep_r.bottom()),
-                ],
-                Stroke::new(1.0, BORDER_SUBTLE),
-            );
-
-            show_workflow_tabs(ui, tabs, active_tab, &mut cmd);
             drag_start_x = ui.cursor().left();
         });
     });
 
-    if actions_left > drag_start_x + 4.0 {
+    if left_limit > drag_start_x + 4.0 {
         let drag_rect = Rect::from_min_max(
             Pos2::new(drag_start_x, bar_rect.min.y),
-            Pos2::new(actions_left, bar_rect.max.y),
+            Pos2::new(left_limit, bar_rect.max.y),
         );
         let drag_resp = ui.interact(
             drag_rect,
@@ -118,22 +99,53 @@ pub fn show_title_bar(
         }
     }
 
-    let right_cluster_rect = Rect::from_min_max(
-        Pos2::new(actions_left, bar_rect.min.y),
-        Pos2::new(actions_right, bar_rect.max.y),
-    );
-    ui.scope_builder(egui::UiBuilder::new().max_rect(right_cluster_rect), |ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            show_right_actions(ui, &tabs[active_tab], &mut cmd);
-        });
-    });
-
     let ctrl_rect = Rect::from_min_max(
         Pos2::new((bar_rect.max.x - win_ctrl_w).max(bar_rect.min.x), bar_rect.min.y),
         bar_rect.max,
     );
     show_electron_window_controls(ui, ctrl_rect, &mut cmd);
+
+    ui.advance_cursor_after_rect(bar_rect);
+    cmd
+}
+
+/// Renders the workflow tab strip row directly above the canvas (`[Tabs + '+' | Undo Redo]`).
+pub fn show_workflow_tab_bar(
+    ui: &mut Ui,
+    tabs: &mut [WorkflowTabState],
+    active_tab: usize,
+) -> TitlebarCommand {
+    let mut cmd = TitlebarCommand::None;
+    let bar_rect = Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.max_rect().width(), 36.0));
+    ui.painter().rect_filled(bar_rect, 0.0, BG_CHROME);
+    ui.painter().line_segment(
+        [
+            Pos2::new(bar_rect.left(), bar_rect.bottom()),
+            Pos2::new(bar_rect.right(), bar_rect.bottom()),
+        ],
+        Stroke::new(1.0, BORDER_SUBTLE),
+    );
+
+    let history_w = 76.0; // Undo(28) + Redo(28) + padding
+    let right_left = (bar_rect.max.x - history_w).max(bar_rect.min.x + 80.0);
+    let left_rect = Rect::from_min_max(bar_rect.min, Pos2::new(right_left, bar_rect.max.y));
+
+    ui.scope_builder(egui::UiBuilder::new().max_rect(left_rect), |ui| {
+        ui.set_clip_rect(left_rect);
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.horizontal_centered(|ui| {
+            show_workflow_tabs(ui, tabs, active_tab, &mut cmd);
+        });
+    });
+
+    let right_rect = Rect::from_min_max(Pos2::new(right_left, bar_rect.min.y), bar_rect.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(right_rect), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(10.0);
+            show_history_actions(ui, &tabs[active_tab], &mut cmd);
+        });
+    });
 
     ui.advance_cursor_after_rect(bar_rect);
     cmd
@@ -375,7 +387,7 @@ fn workflow_tab_width(ui: &Ui, tab: &WorkflowTabState) -> f32 {
         return 152.0;
     }
     let title = if tab.dirty {
-        format!("{} *", tab.title)
+        format!("{}*", tab.title)
     } else {
         tab.title.clone()
     };
@@ -384,7 +396,8 @@ fn workflow_tab_width(ui: &Ui, tab: &WorkflowTabState) -> f32 {
         .layout_no_wrap(title, egui::FontId::proportional(12.0), TEXT_PRIMARY)
         .size()
         .x;
-    (28.0 + text_w.ceil() + 14.0 + 16.0 + 12.0).clamp(118.0, 260.0)
+    let dot_pad = if tab.stats.running { 12.0 } else { 0.0 };
+    (12.0 + dot_pad + text_w.ceil() + 29.0).clamp(96.0, 220.0)
 }
 
 fn show_workflow_tabs(
@@ -395,196 +408,216 @@ fn show_workflow_tabs(
 ) {
     let total_tabs_w: f32 = tabs.iter().map(|t| workflow_tab_width(ui, t)).sum::<f32>()
         + (tabs.len().saturating_sub(1) as f32 * 2.0);
-    let max_tabs_w = (ui.available_width() - 34.0).max(80.0);
+    let max_tabs_w = (ui.available_width() - 36.0).max(80.0);
     let box_w = total_tabs_w.min(max_tabs_w).max(1.0);
-    let (tabs_rect, _) = ui.allocate_exact_size(Vec2::new(box_w, 38.0), Sense::hover());
+    let (tabs_rect, _) = ui.allocate_exact_size(Vec2::new(box_w, 36.0), Sense::hover());
 
     ui.scope_builder(egui::UiBuilder::new().max_rect(tabs_rect), |ui| {
         ui.set_clip_rect(tabs_rect.intersect(ui.clip_rect()));
-        ScrollArea::horizontal()
-            .id_salt("workflow_tabs_scroll")
-            .min_scrolled_height(38.0)
-            .max_height(38.0)
-            .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                ui.horizontal_centered(|ui| {
-                    let mut tab_rects: Vec<(usize, Rect)> = Vec::with_capacity(tabs.len());
-                    let mut dragged_idx: Option<(usize, f32)> = None;
-                    for (idx, tab) in tabs.iter_mut().enumerate() {
-                        let is_active = idx == active_tab;
-                        if tab.renaming {
-                            let te_frame = Frame::NONE
-                                .fill(Color32::from_rgb(0x16, 0x16, 0x16))
-                                .stroke(Stroke::new(1.0, Color32::from_rgb(0x32, 0xA6, 0xFF)))
-                                .corner_radius(CornerRadius::same(4))
-                                .inner_margin(Margin::symmetric(6, 3));
-                            let mut canceled = false;
-                            let resp = te_frame.show(ui, |ui| {
-                                let te = ui.add(
-                                    egui::TextEdit::singleline(&mut tab.rename_buf)
-                                        .desired_width(136.0)
-                                        .frame(Frame::NONE)
-                                        .font(egui::FontId::proportional(12.0))
-                                        .text_color(TEXT_PRIMARY),
-                                );
-                                if tab.rename_needs_focus {
-                                    te.request_focus();
-                                    tab.rename_needs_focus = false;
+        ui.scope(|ui| {
+            ui.style_mut().always_scroll_the_only_direction = true;
+            let s = &mut ui.style_mut().spacing.scroll;
+            s.floating = true;
+            s.floating_width = 3.0;
+            s.floating_allocated_width = 0.0;
+            s.bar_width = 4.5;
+            s.bar_inner_margin = 0.0;
+            s.bar_outer_margin = 0.5;
+            s.foreground_color = false;
+            s.dormant_handle_opacity = 0.0;
+            s.dormant_background_opacity = 0.0;
+            s.active_handle_opacity = 0.70;
+            s.active_background_opacity = 0.0;
+            s.interact_handle_opacity = 1.0;
+            s.interact_background_opacity = 0.25;
+            let w = &mut ui.visuals_mut().widgets;
+            w.inactive.bg_fill = Color32::from_rgb(0x4E, 0x48, 0x42);
+            w.hovered.bg_fill = Color32::from_rgb(0x70, 0x67, 0x5E);
+            w.active.bg_fill = Color32::from_rgb(0x88, 0x7D, 0x72);
+            ScrollArea::horizontal()
+                .id_salt("workflow_tabs_scroll")
+                .min_scrolled_height(36.0)
+                .max_height(36.0)
+                .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.horizontal_centered(|ui| {
+                        let mut tab_rects: Vec<(usize, Rect)> = Vec::with_capacity(tabs.len());
+                        let mut dragged_idx: Option<(usize, f32)> = None;
+                        for (idx, tab) in tabs.iter_mut().enumerate() {
+                            let is_active = idx == active_tab;
+                            if tab.renaming {
+                                let te_frame = Frame::NONE
+                                    .fill(Color32::from_rgb(0x16, 0x16, 0x16))
+                                    .stroke(Stroke::new(1.0, Color32::from_rgb(0x32, 0xA6, 0xFF)))
+                                    .corner_radius(CornerRadius::same(4))
+                                    .inner_margin(Margin::symmetric(6, 3));
+                                let mut canceled = false;
+                                let resp = te_frame.show(ui, |ui| {
+                                    let te = ui.add(
+                                        egui::TextEdit::singleline(&mut tab.rename_buf)
+                                            .desired_width(136.0)
+                                            .frame(Frame::NONE)
+                                            .font(egui::FontId::proportional(12.0))
+                                            .text_color(TEXT_PRIMARY),
+                                    );
+                                    if tab.rename_needs_focus {
+                                        te.request_focus();
+                                        tab.rename_needs_focus = false;
+                                    }
+                                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                        canceled = true;
+                                    }
+                                    te
+                                });
+                                let te = resp.inner;
+                                if canceled {
+                                    tab.renaming = false;
+                                } else if te.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                    let cleaned: String = tab
+                                        .rename_buf
+                                        .trim()
+                                        .chars()
+                                        .filter(|c| *c != '/' && *c != '\\')
+                                        .collect();
+                                    if !cleaned.is_empty() {
+                                        *cmd = TitlebarCommand::RenameTab(idx, cleaned);
+                                    }
+                                    tab.renaming = false;
                                 }
-                                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                    canceled = true;
-                                }
-                                te
-                            });
-                            let te = resp.inner;
-                            if canceled {
-                                tab.renaming = false;
-                            } else if te.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                let cleaned: String = tab
-                                    .rename_buf
-                                    .trim()
-                                    .chars()
-                                    .filter(|c| *c != '/' && *c != '\\')
-                                    .collect();
-                                if !cleaned.is_empty() {
-                                    *cmd = TitlebarCommand::RenameTab(idx, cleaned);
-                                }
-                                tab.renaming = false;
+                                continue;
                             }
-                            continue;
-                        }
 
-                        let title = if tab.dirty {
-                            format!("{} *", tab.title)
-                        } else {
-                            tab.title.clone()
-                        };
-
-                        let tab_w = workflow_tab_width(ui, tab);
-                        let (tab_rect, tab_resp) =
-                            ui.allocate_exact_size(Vec2::new(tab_w, 38.0), Sense::click_and_drag());
-                        tab_rects.push((idx, tab_rect));
-
-                        let close_rect = Rect::from_center_size(
-                            Pos2::new(tab_rect.right() - 18.0, tab_rect.center().y),
-                            Vec2::splat(16.0),
-                        );
-                        let close_resp = ui
-                            .interact(close_rect, ui.make_persistent_id(("tab_close", idx)), Sense::click())
-                            .on_hover_text("Close Workflow Tab");
-
-                        let tab_hovered = tab_resp.hovered() || close_resp.hovered();
-                        if is_active {
-                            if tab_hovered {
-                                ui.painter()
-                                    .rect_filled(tab_rect, 0.0, Color32::from_rgb(0x1B, 0x1A, 0x18));
-                            }
-                            ui.painter().line_segment(
-                                [
-                                    Pos2::new(tab_rect.left(), tab_rect.bottom() - 1.0),
-                                    Pos2::new(tab_rect.right(), tab_rect.bottom() - 1.0),
-                                ],
-                                Stroke::new(2.0, ACCENT_AMBER),
-                            );
-                        } else if tab_hovered {
-                            ui.painter()
-                                .rect_filled(tab_rect, 0.0, Color32::from_rgb(0x1E, 0x1C, 0x1A));
-                        }
-
-                        let dot_center = Pos2::new(tab_rect.left() + 17.0, tab_rect.center().y);
-                        if tab.stats.running {
-                            ui.painter().circle_filled(
-                                dot_center,
-                                4.2,
-                                Color32::from_rgba_unmultiplied(0x58, 0xB9, 0x8D, 60),
-                            );
-                            ui.painter()
-                                .circle_filled(dot_center, 2.5, Color32::from_rgb(0x58, 0xB9, 0x8D));
-                        } else {
-                            let base = TAB_ACCENT_HEX_COLORS[idx % TAB_ACCENT_HEX_COLORS.len()];
-                            let muted_dot = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 140);
-                            ui.painter().circle_filled(dot_center, 2.3, muted_dot);
-                        }
-
-                        let label_clip = Rect::from_min_max(
-                            Pos2::new(tab_rect.left() + 28.0, tab_rect.top()),
-                            Pos2::new(close_rect.left() - 8.0, tab_rect.bottom()),
-                        );
-                        let text_col = if is_active { TEXT_PRIMARY } else { TEXT_MUTED };
-                        let (galley, _) = layout_elided_line(
-                            ui,
-                            &title,
-                            egui::FontId::proportional(12.0),
-                            text_col,
-                            label_clip.width(),
-                        );
-                        let text_pos = Pos2::new(
-                            label_clip.left(),
-                            label_clip.center().y - galley.size().y * 0.5,
-                        );
-                        ui.painter().with_clip_rect(label_clip).galley(text_pos, galley, text_col);
-                        let title_owned = title.clone();
-                        let tab_resp = tab_resp
-                            .on_hover_text(&title)
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        tab_resp.widget_info(move || {
-                            egui::WidgetInfo::selected(egui::Role::Tab, true, is_active, &title_owned)
-                        });
-
-                        if close_resp.hovered() {
-                            ui.painter()
-                                .rect_filled(close_rect, CornerRadius::same(4), CLOSE_BTN_HOVER_BG);
-                        }
-                        ui.painter().text(
-                            close_rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "×",
-                            egui::FontId::proportional(13.0),
-                            if close_resp.hovered() {
-                                CLOSE_BTN_HOVER_FG
+                            let title = if tab.dirty {
+                                format!("{}*", tab.title)
                             } else {
-                                TEXT_MUTED
-                            },
-                        );
-                        let close_tip = format!("Close {title}");
-                        let close_resp = close_resp.on_hover_text(&close_tip);
-                        close_resp.widget_info(move || {
-                            egui::WidgetInfo::labeled(egui::Role::Button, true, &close_tip)
-                        });
+                                tab.title.clone()
+                            };
 
-                        if close_resp.clicked() || tab_resp.middle_clicked() {
-                            *cmd = TitlebarCommand::CloseTab(idx);
-                        } else if tab_resp.double_clicked() {
-                            tab.rename_buf = tab.title.clone();
-                            tab.renaming = true;
-                            tab.rename_needs_focus = true;
-                        } else if tab_resp.clicked() && !is_active {
-                            *cmd = TitlebarCommand::SwitchTab(idx);
-                        }
-                        if tab_resp.dragged()
-                            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
-                        {
-                            dragged_idx = Some((idx, pos.x));
-                        }
-                    }
+                            let tab_w = workflow_tab_width(ui, tab);
+                            let (tab_rect, tab_resp) =
+                                ui.allocate_exact_size(Vec2::new(tab_w, 36.0), Sense::click_and_drag());
+                            tab_rects.push((idx, tab_rect));
 
-                    if let Some((from_idx, ptr_x)) = dragged_idx {
-                        if from_idx > 0
-                            && let Some(&(_, prev_r)) = tab_rects.iter().find(|(i, _)| *i == from_idx - 1)
-                            && ptr_x < prev_r.center().x
-                        {
-                            *cmd = TitlebarCommand::MoveTab(from_idx, from_idx - 1);
-                        } else if from_idx + 1 < tabs.len()
-                            && let Some(&(_, next_r)) = tab_rects.iter().find(|(i, _)| *i == from_idx + 1)
-                            && ptr_x > next_r.center().x
-                        {
-                            *cmd = TitlebarCommand::MoveTab(from_idx, from_idx + 1);
+                            let close_rect = Rect::from_center_size(
+                                Pos2::new(tab_rect.right() - 12.0, tab_rect.center().y),
+                                Vec2::splat(16.0),
+                            );
+                            let close_resp = ui
+                                .interact(close_rect, ui.make_persistent_id(("tab_close", idx)), Sense::click())
+                                .on_hover_text("Close Workflow Tab");
+
+                            let tab_hovered = tab_resp.hovered() || close_resp.hovered();
+                            if is_active {
+                                if tab_hovered {
+                                    ui.painter()
+                                        .rect_filled(tab_rect, 0.0, Color32::from_rgb(0x1B, 0x1A, 0x18));
+                                }
+                                ui.painter().line_segment(
+                                    [
+                                        Pos2::new(tab_rect.left(), tab_rect.bottom() - 1.0),
+                                        Pos2::new(tab_rect.right(), tab_rect.bottom() - 1.0),
+                                    ],
+                                    Stroke::new(2.0, ACCENT_AMBER),
+                                );
+                            } else if tab_hovered {
+                                ui.painter()
+                                    .rect_filled(tab_rect, 0.0, Color32::from_rgb(0x1E, 0x1C, 0x1A));
+                            }
+
+                            let text_left = if tab.stats.running {
+                                let dot_center = Pos2::new(tab_rect.left() + 12.0, tab_rect.center().y);
+                                ui.painter().circle_filled(
+                                    dot_center,
+                                    4.2,
+                                    Color32::from_rgba_unmultiplied(0x58, 0xB9, 0x8D, 60),
+                                );
+                                ui.painter()
+                                    .circle_filled(dot_center, 2.5, Color32::from_rgb(0x58, 0xB9, 0x8D));
+                                tab_rect.left() + 22.0
+                            } else {
+                                tab_rect.left() + 12.0
+                            };
+
+                            let label_clip = Rect::from_min_max(
+                                Pos2::new(text_left, tab_rect.top()),
+                                Pos2::new(close_rect.left() - 4.0, tab_rect.bottom()),
+                            );
+                            let text_col = if is_active { TEXT_PRIMARY } else { TEXT_MUTED };
+                            let (galley, _) = layout_elided_line(
+                                ui,
+                                &title,
+                                egui::FontId::proportional(12.0),
+                                text_col,
+                                label_clip.width(),
+                            );
+                            let text_pos = Pos2::new(
+                                label_clip.left(),
+                                label_clip.center().y - galley.size().y * 0.5,
+                            );
+                            ui.painter().with_clip_rect(label_clip).galley(text_pos, galley, text_col);
+                            let title_owned = title.clone();
+                            let tab_resp = tab_resp
+                                .on_hover_text(&title)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            tab_resp.widget_info(move || {
+                                egui::WidgetInfo::selected(egui::Role::Tab, true, is_active, &title_owned)
+                            });
+
+                            if close_resp.hovered() {
+                                ui.painter()
+                                    .rect_filled(close_rect, CornerRadius::same(4), CLOSE_BTN_HOVER_BG);
+                            }
+                            ui.painter().text(
+                                close_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "×",
+                                egui::FontId::proportional(13.0),
+                                if close_resp.hovered() {
+                                    CLOSE_BTN_HOVER_FG
+                                } else {
+                                    TEXT_MUTED
+                                },
+                            );
+                            let close_tip = format!("Close {title}");
+                            let close_resp = close_resp.on_hover_text(&close_tip);
+                            close_resp.widget_info(move || {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, &close_tip)
+                            });
+
+                            if close_resp.clicked() || tab_resp.middle_clicked() {
+                                *cmd = TitlebarCommand::CloseTab(idx);
+                            } else if tab_resp.double_clicked() {
+                                tab.rename_buf = tab.title.clone();
+                                tab.renaming = true;
+                                tab.rename_needs_focus = true;
+                            } else if tab_resp.clicked() && !is_active {
+                                *cmd = TitlebarCommand::SwitchTab(idx);
+                            }
+                            if tab_resp.dragged()
+                                && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+                            {
+                                dragged_idx = Some((idx, pos.x));
+                            }
                         }
-                    }
+
+                        if let Some((from_idx, ptr_x)) = dragged_idx {
+                            if from_idx > 0
+                                && let Some(&(_, prev_r)) = tab_rects.iter().find(|(i, _)| *i == from_idx - 1)
+                                && ptr_x < prev_r.center().x
+                            {
+                                *cmd = TitlebarCommand::MoveTab(from_idx, from_idx - 1);
+                            } else if from_idx + 1 < tabs.len()
+                                && let Some(&(_, next_r)) = tab_rects.iter().find(|(i, _)| *i == from_idx + 1)
+                                && ptr_x > next_r.center().x
+                            {
+                                *cmd = TitlebarCommand::MoveTab(from_idx, from_idx + 1);
+                            }
+                        }
+                    });
                 });
-            });
+        });
     });
 
     ui.add_space(2.0);
@@ -611,100 +644,7 @@ fn show_workflow_tabs(
     }
 }
 
-fn show_right_actions(ui: &mut Ui, tab: &WorkflowTabState, cmd: &mut TitlebarCommand) {
-    let running = tab.stats.running;
-    let (idle_bg, hov_bg, press_bg, idle_bdr, hov_bdr, fg, icon, label) = if running {
-        (
-            STOP_BTN_BG,
-            STOP_BTN_HOVER_BG,
-            Color32::from_rgb(0x47, 0x2B, 0x29),
-            STOP_BTN_BORDER,
-            STOP_BTN_HOVER_BORDER,
-            STOP_BTN_TEXT,
-            UiIcon::StopBtn,
-            "Stop",
-        )
-    } else {
-        (
-            RUN_BTN_BG,
-            RUN_BTN_HOVER_BG,
-            Color32::from_rgb(0x28, 0x45, 0x33),
-            RUN_BTN_BORDER,
-            RUN_BTN_HOVER_BORDER,
-            RUN_BTN_TEXT,
-            UiIcon::PlayBtn,
-            "Run",
-        )
-    };
-    if studio_button(
-        ui,
-        ButtonStyle {
-            idle_bg,
-            hover_bg: hov_bg,
-            pressed_bg: press_bg,
-            idle_border: idle_bdr,
-            hover_border: hov_bdr,
-            idle_fg: fg,
-            hover_fg: fg,
-            padding: Vec2::new(14.0, 4.0),
-            min_size: Vec2::new(0.0, 26.0),
-            corner: 6,
-            enabled: true,
-        },
-        (ui_icon_image(icon, 12.0), RichText::new(label).size(12.0).strong()),
-    )
-    .on_hover_text("Start / Stop Real-Time Audio Engine")
-    .clicked()
-    {
-        *cmd = TitlebarCommand::ToggleEngine;
-    }
-
-    if studio_button(
-        ui,
-        ButtonStyle {
-            idle_bg: BG_SURFACE_CARD,
-            hover_bg: BG_HOVER,
-            pressed_bg: BG_PRESSED,
-            idle_border: BORDER_STRONG,
-            hover_border: BORDER_HOVER,
-            idle_fg: TEXT_INPUT,
-            hover_fg: TEXT_PRIMARY,
-            padding: Vec2::new(11.0, 4.0),
-            min_size: Vec2::new(0.0, 26.0),
-            corner: 6,
-            enabled: true,
-        },
-        (ui_icon_image(UiIcon::Refresh, 14.0), RichText::new("Refresh").size(12.0)),
-    )
-    .on_hover_text("Refresh Windows Audio Devices & Processes (F5)")
-    .clicked()
-    {
-        *cmd = TitlebarCommand::RefreshDevices;
-    }
-
-    if studio_button(
-        ui,
-        ButtonStyle {
-            idle_bg: BG_SURFACE_CARD,
-            hover_bg: BG_HOVER,
-            pressed_bg: BG_PRESSED,
-            idle_border: BORDER_STRONG,
-            hover_border: BORDER_HOVER,
-            idle_fg: TEXT_INPUT,
-            hover_fg: TEXT_PRIMARY,
-            padding: Vec2::new(11.0, 4.0),
-            min_size: Vec2::new(0.0, 26.0),
-            corner: 6,
-            enabled: true,
-        },
-        (ui_icon_image(UiIcon::SaveFile, 14.0), RichText::new("Save").size(12.0)),
-    )
-    .on_hover_text("Save Workflow (Ctrl+S)")
-    .clicked()
-    {
-        *cmd = TitlebarCommand::SaveFile;
-    }
-
+fn show_history_actions(ui: &mut Ui, tab: &WorkflowTabState, cmd: &mut TitlebarCommand) {
     let can_redo = tab.undo.can_redo();
     if studio_button(
         ui,

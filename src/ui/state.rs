@@ -5,8 +5,8 @@ use std::sync::Arc;
 use egui::{Pos2, Vec2};
 use crate::engine::{AudioPlayerStatus, EngineStats, LogEntry, NodeMeter, PhonoodleEngine};
 use crate::core::{
-    ConnectionModel, DeviceInfo, NodeModel, NodeType, ProcessInfo, ProjectModel, UiStateCache,
-    UndoStack, ViewStateCache, WorkflowTabCache, WorkspaceCache, default_cache_path,
+    ConnectionModel, DeviceInfo, NodeCategory, NodeModel, NodeType, ProcessInfo, ProjectModel,
+    UiStateCache, UndoStack, ViewStateCache, WorkflowTabCache, WorkspaceCache, default_cache_path,
     load_workspace_cache, resolve_project_process_bindings, save_workspace_cache,
     virtual_driver_missing_text,
 };
@@ -126,6 +126,9 @@ pub struct WorkflowTabState {
     pub cached_processes: Vec<ProcessInfo>,
     pub last_device_seq: u64,
     pub last_proc_refresh: Instant,
+    pub node_filter_text: String,
+    pub node_category_filter: Option<NodeCategory>,
+    pub device_filter_text: String,
     pub app_filter_text: String,
     pub apps_audio_only: bool,
     pub combo_filters: HashMap<String, String>,
@@ -170,6 +173,9 @@ impl WorkflowTabState {
             cached_processes,
             last_device_seq: seq,
             last_proc_refresh: Instant::now(),
+            node_filter_text: String::new(),
+            node_category_filter: None,
+            device_filter_text: String::new(),
             app_filter_text: String::new(),
             apps_audio_only: false,
             combo_filters: HashMap::new(),

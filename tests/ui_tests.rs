@@ -23,17 +23,19 @@ fn count_label(harness: &Harness<'_, PhonoodleApp>, lbl: &str) -> usize {
 #[test]
 fn parity_titlebar_docks_and_all_palette_pages() {
     let mut harness = test_harness();
+    harness.ctx.all_styles_mut(|s| s.interaction.tooltip_delay = 0.0);
     harness.step();
 
-    // 1. Single-row title bar chrome (Menus + Tab + '+' + Action buttons)
-    for lbl in ["File", "Edit", "View", "Engine", "Untitled Workflow", "Save", "Refresh", "Run"] {
+    // 1. Top title bar chrome (Menus only — tabs moved below, actions moved to canvas top-right)
+    for lbl in ["File", "Edit", "View", "Engine"] {
         assert!(has_label(&harness, lbl), "missing titlebar label: {lbl}");
     }
-    // Two '+' buttons exist: Titlebar New Tab & Floating Canvas Zoom In
+    assert!(has_label(&harness, "Untitled Workflow"));
+    // Two '+' buttons exist: Workflow Tab Bar New Tab & Floating Canvas Zoom In
     assert_eq!(count_label(&harness, "+"), 2);
 
-    // 2. Status bar toggles match Python exact text ("Node Palette" and "Terminal")
-    assert!(has_label(&harness, "Node Palette"));
+    // 2. Status bar toggle ("Terminal"; Node Palette is controlled by the Activity Bar)
+    assert!(!has_label(&harness, "Node Palette"));
     assert!(has_label(&harness, "Terminal"));
 
     // 3. Floating bottom-right canvas zoom bar
@@ -41,8 +43,7 @@ fn parity_titlebar_docks_and_all_palette_pages() {
         assert!(has_label(&harness, lbl), "missing floating bar button: {lbl}");
     }
 
-    // 4. Left Palette Dock: Page 1 (Nodes) — sections & nodes
-    assert!(has_label(&harness, "Palette & Sources"));
+    // 4. Left Activity Bar + Sidebar: Page 1 (Nodes) — sections & nodes
     for section in ["SOURCE NODES", "PROCESSING NODES", "OUTPUT NODES"] {
         assert!(has_label(&harness, section), "missing section: {section}");
     }
@@ -58,25 +59,28 @@ fn parity_titlebar_docks_and_all_palette_pages() {
         assert!(has_label(&harness, node_title), "missing palette node: {node_title}");
     }
 
-    // 5. Left Palette Dock: Page 2 (Devices)
-    harness.get_by_label("Devices").click();
-    harness.step();
+    let click_activity_tab = |h: &mut Harness<'_, PhonoodleApp>, lbl: &str| {
+        h.query_all_by_label(lbl)
+            .min_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x))
+            .unwrap_or_else(|| panic!("activity bar tab: {lbl}"))
+            .click();
+        h.step();
+    };
+    click_activity_tab(&mut harness, "Devices");
     assert_eq!(harness.state().ui_state.palette_tab, 1);
 
-    // 6. Left Palette Dock: Page 3 (Apps) — filter + audio-only checkbox
-    harness.get_by_label("Apps").click();
-    harness.step();
+    click_activity_tab(&mut harness, "Apps");
     assert_eq!(harness.state().ui_state.palette_tab, 2);
     assert!(has_label(&harness, "Audio-producing sessions only"));
 
-    // 7. Toggle docks open/closed via status strip matching Python
-    harness.get_by_label("Node Palette").click();
-    harness.step();
+    // Clicking active Activity Bar item toggles sidebar closed, clicking again reopens
+    click_activity_tab(&mut harness, "Apps");
     assert!(!harness.state().ui_state.palette_visible);
-    harness.get_by_label("Node Palette").click();
-    harness.step();
+    click_activity_tab(&mut harness, "Nodes");
     assert!(harness.state().ui_state.palette_visible);
+    assert_eq!(harness.state().ui_state.palette_tab, 0);
 
+    // 6. Toggle Terminal open/closed via status strip
     harness.get_by_label("Terminal").click();
     harness.step();
     assert!(!harness.state().ui_state.terminal_visible);
@@ -86,14 +90,92 @@ fn parity_titlebar_docks_and_all_palette_pages() {
 }
 
 #[test]
+fn top_right_canvas_icon_actions_show_hover_labels() {
+    let mut harness = test_harness();
+    harness.ctx.all_styles_mut(|s| s.interaction.tooltip_delay = 0.0);
+    harness.step();
+
+    let r_save = harness.get_by_label("Save Workflow (Ctrl+S)").rect();
+    let r_refresh = harness.get_by_label("Refresh Devices & Processes (F5)").rect();
+    let r_start = harness.get_by_label("Start Audio Engine").rect();
+    assert!(
+        (r_save.center().y - r_refresh.center().y).abs() <= 1.0
+            && (r_refresh.center().y - r_start.center().y).abs() <= 1.0
+            && r_save.max.x < r_refresh.min.x
+            && r_refresh.max.x < r_start.min.x,
+        "expected Save, Refresh, Start buttons aligned horizontally side-by-side: {r_save:?}, {r_refresh:?}, {r_start:?}"
+    );
+
+    for tip in [
+        "Save Workflow (Ctrl+S)",
+        "Refresh Devices & Processes (F5)",
+        "Start Audio Engine",
+    ] {
+        let btn_rect = harness.get_by_label(tip).rect();
+        harness.hover_at(btn_rect.center());
+        for _ in 0..4 {
+            harness.step();
+        }
+        assert!(
+            count_label(&harness, tip) >= 2,
+            "expected hover tooltip text for canvas icon button: {tip}"
+        );
+        harness.hover_at(egui::pos2(500.0, 400.0));
+        harness.step();
+    }
+
+    // Floating zoom '+' right edge aligns above Status Bar 'Terminal' right edge
+    let zoom_plus = harness
+        .query_all_by_label("+")
+        .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("zoom plus")
+        .rect();
+    let term_btn = harness.get_by_label("Terminal").rect();
+    assert!(
+        (zoom_plus.max.x - term_btn.max.x).abs() <= 8.0,
+        "expected zoom '+' right ({:.1}) aligned near Terminal right ({:.1})",
+        zoom_plus.max.x,
+        term_btn.max.x
+    );
+
+    // Filter Category popup opens with "All", "Source Node", "Processing Node", "Output Nodes"
+    harness.get_by_label("Filter Category: All").click();
+    settle(&mut harness);
+    for item in ["All", "Source Node", "Processing Node", "Output Nodes"] {
+        assert!(has_label(&harness, item), "missing category filter item: {item}");
+    }
+    harness.get_by_label("Source Node").click();
+    settle(&mut harness);
+    assert_eq!(
+        harness.state().tabs[0].node_category_filter,
+        Some(phonoodle::core::NodeCategory::Source)
+    );
+}
+
+#[test]
 fn vscode_dock_geometry_and_toggle_bounds() {
     let mut harness = test_harness();
     harness.step();
 
-    // VS Code dock layout: Left Node Palette runs full height to the status bar;
-    // Bottom Terminal starts cleanly to the right of Node Palette and never overlaps it.
+    // VS Code dock layout:
+    // - Activity Bar on far left (x=0..52), full height to status bar
+    // - Sidebar Palette immediately right of Activity Bar, full height to status bar
+    // - Workflow Tab Bar & Bottom Terminal sit to the right of Sidebar Palette
+    let act_rect = harness.state().last_activity_rect;
     let pal_rect = harness.state().last_palette_rect;
+    let tab_rect = harness.state().last_tabbar_rect;
     let term_rect = harness.state().last_terminal_rect;
+    assert!(act_rect.min.x <= 1.0 && (act_rect.width() - 52.0).abs() <= 2.0);
+    assert!(
+        pal_rect.min.x >= act_rect.max.x - 1.0,
+        "expected Palette left ({:.1}) >= Activity Bar right ({:.1})",
+        pal_rect.min.x,
+        act_rect.max.x
+    );
+    assert!(
+        tab_rect.min.x >= pal_rect.max.x - 1.0 && tab_rect.min.y >= 37.0,
+        "expected Workflow Tab Bar below titlebar and right of Palette: {tab_rect:?}"
+    );
     assert!(
         term_rect.min.x >= pal_rect.max.x - 1.0,
         "expected Terminal left ({:.1}) to sit to the right of Palette ({:.1})",
@@ -118,18 +200,97 @@ fn vscode_dock_geometry_and_toggle_bounds() {
     harness.get_by_label("Terminal").click();
     harness.step();
 
-    // When Node Palette is hidden, Terminal spans full width to x = 0
-    harness.get_by_label("Node Palette").click();
-    harness.step();
+    // When Node Palette is hidden via Activity Bar, Workflow Tab Bar and Terminal extend cleanly to Activity Bar right edge
+    let toggle_nodes_sidebar = |h: &mut Harness<'_, PhonoodleApp>| {
+        h.query_all_by_label("Nodes")
+            .min_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x))
+            .expect("activity bar Nodes")
+            .click();
+        h.step();
+    };
+    toggle_nodes_sidebar(&mut harness);
     assert!(!harness.state().ui_state.palette_visible);
     assert!(
-        harness.state().last_terminal_rect.min.x <= 1.0,
-        "expected Terminal to span full width when Palette is hidden (min.x={:.1})",
-        harness.state().last_terminal_rect.min.x
+        (harness.state().last_terminal_rect.min.x - act_rect.max.x).abs() <= 2.0,
+        "expected Terminal to span to Activity Bar edge when Palette is hidden (min.x={:.1} vs act.max.x={:.1})",
+        harness.state().last_terminal_rect.min.x,
+        act_rect.max.x
     );
-    harness.get_by_label("Node Palette").click();
+    toggle_nodes_sidebar(&mut harness);
     harness.step();
     assert!(harness.state().ui_state.palette_visible);
+
+    // Neither the Activity Bar right border nor the Palette right border is draggable/resizable
+    for edge_x in [act_rect.max.x, pal_rect.max.x] {
+        harness.hover_at(egui::pos2(edge_x, 300.0));
+        settle(&mut harness);
+        let cursor = harness.state().last_cursor_icon;
+        assert_eq!(
+            cursor,
+            egui::CursorIcon::Default,
+            "left dock edge x={edge_x:.1} must not show resize cursor (got {cursor:?})"
+        );
+    }
+
+    // Sidebar Close button sits directly above the Filter Category button (exact horizontal alignment)
+    let close_rect = harness.get_by_label("Close Node Palette Sidebar").rect();
+    let filter_rect = harness.get_by_label("Filter Category: All").rect();
+    assert!(
+        (close_rect.center().x - filter_rect.center().x).abs() <= 0.5,
+        "Close button ({:.1}) must sit directly above Filter button ({:.1})",
+        close_rect.center().x,
+        filter_rect.center().x
+    );
+
+    // Palette list items have taller (>= 40px) row spacing and compact workflow tab close width
+    let n0 = harness.get_by_label("Application Audio Capture").rect();
+    let n1 = harness.get_by_label("System Audio Capture").rect();
+    assert!(
+        (n1.center().y - n0.center().y) >= 40.0,
+        "expected taller palette list rows (>= 40px pitch), got {:.1}",
+        n1.center().y - n0.center().y
+    );
+    let untitled_tab = harness.get_by_label("Untitled Workflow").rect();
+    assert!(
+        untitled_tab.width() <= 142.0,
+        "expected compact Untitled Workflow tab with tight close button, got width {:.1}",
+        untitled_tab.width()
+    );
+
+    // VS Code hover overlay scrollbar: floating, zero layout allocation, hidden when dormant
+    let scroll_style = harness.ctx.style_of(egui::Theme::Dark).spacing.scroll;
+    assert!(scroll_style.floating);
+    assert_eq!(scroll_style.floating_allocated_width, 0.0);
+    assert_eq!(scroll_style.dormant_handle_opacity, 0.0);
+
+    // Overflowing workflow tabs enable horizontal scrollbar + wheel scrolling when hovered
+    for _ in 0..9 {
+        harness
+            .query_all_by_label("+")
+            .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+            .expect("tabbar plus")
+            .click();
+        settle(&mut harness);
+    }
+    assert_eq!(harness.state().tabs.len(), 10);
+    let t0_before = harness.get_by_label("Untitled Workflow").rect();
+    let tab_hover = egui::pos2(tab_rect.min.x + 120.0, tab_rect.center().y);
+    harness.hover_at(tab_hover);
+    harness.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -120.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+    settle(&mut harness);
+    let t0_after = harness.get_by_label("Untitled Workflow").rect();
+    assert!(
+        t0_after.min.x < t0_before.min.x - 10.0,
+        "expected vertical wheel over overflowing workflow tabs to scroll horizontally ({} -> {})",
+        t0_before.min.x,
+        t0_after.min.x
+    );
 }
 
 #[test]
@@ -300,30 +461,30 @@ fn interactive_buttons_and_discrete_wheel_zoom() {
     assert_eq!(harness.state().active_tab, 1);
     assert!(has_label(&harness, "Untitled Workflow 2"));
 
-    let t0 = harness.get_by_label("Untitled Workflow *").rect();
+    let t0 = harness.get_by_label("Untitled Workflow*").rect();
     let t1 = harness.get_by_label("Untitled Workflow 2").rect();
     assert!(
-        t1.min.x >= t0.max.x && t0.width() >= 150.0 && t1.width() >= 150.0,
+        t1.min.x >= t0.max.x && t0.width() >= 140.0 && t1.width() >= 140.0,
         "expected non-overlapping atomic workflow tabs: t0={t0:?} t1={t1:?}"
     );
 
-    harness.get_by_label("Untitled Workflow *").click();
+    harness.get_by_label("Untitled Workflow*").click();
     settle(&mut harness);
     assert_eq!(harness.state().active_tab, 0);
 
-    // 2. Titlebar Run -> Stop -> Run toggles engine state cleanly
-    harness.get_by_label("Run").click();
+    // 2. Top-right canvas Start -> Stop -> Start icon button toggles engine state cleanly
+    harness.get_by_label("Start Audio Engine").click();
     settle(&mut harness);
     assert!(harness.state().tabs[0].engine.is_running());
-    assert!(has_label(&harness, "Stop"));
+    assert!(has_label(&harness, "Stop Audio Engine"));
 
-    harness.get_by_label("Stop").click();
+    harness.get_by_label("Stop Audio Engine").click();
     settle(&mut harness);
     assert!(!harness.state().tabs[0].engine.is_running());
-    assert!(has_label(&harness, "Run"));
+    assert!(has_label(&harness, "Start Audio Engine"));
 
-    // 3. Titlebar Refresh updates catalogs cleanly without error
-    harness.get_by_label("Refresh").click();
+    // 3. Top-right canvas Refresh icon button updates catalogs cleanly without error
+    harness.get_by_label("Refresh Devices & Processes (F5)").click();
     settle(&mut harness);
 
     // 4. Floating canvas zoom bar ('+', '−', '100%', 'Fit')
@@ -630,11 +791,12 @@ fn parity_wire_replace_node_body_select_and_sequential_tabs() {
     let titles: Vec<String> = harness.state().tabs.iter().map(|t| t.title.clone()).collect();
     assert_eq!(titles, vec!["Untitled Workflow", "Untitled Workflow 2", "Untitled Workflow 3"]);
 
-    // Confirm workflow tab stays vertically centered at y=19.0 inside the 38px titlebar
-    let t0_rect = harness.get_by_label("Untitled Workflow *").rect();
+    // Confirm workflow tab stays vertically centered inside the 36px workflow tab bar
+    let tabbar_rect = harness.state().last_tabbar_rect;
+    let t0_rect = harness.get_by_label("Untitled Workflow*").rect();
     assert!(
-        (t0_rect.center().y - 19.0).abs() <= 1.5 && t0_rect.height() >= 36.0,
-        "expected tab vertically centered in 38px titlebar: {t0_rect:?}"
+        (t0_rect.center().y - tabbar_rect.center().y).abs() <= 1.5 && t0_rect.height() >= 34.0,
+        "expected tab vertically centered in workflow tab bar ({tabbar_rect:?}): {t0_rect:?}"
     );
 }
 
@@ -754,7 +916,7 @@ fn node_card_edges_show_resize_cursors_and_resize_dimensions() {
     let (rect_screen, init_w, init_h) = {
         let st = harness.state();
         let canvas_rect = egui::Rect::from_min_max(
-            egui::pos2(st.last_palette_rect.max.x, st.last_palette_rect.min.y),
+            egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
             egui::pos2(1380.0, st.last_terminal_rect.min.y),
         );
         let tab = &st.tabs[0];

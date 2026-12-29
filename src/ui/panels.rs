@@ -4,17 +4,17 @@ use egui::{
 };
 use crate::engine::LogLevel;
 use crate::core::{
-    DataFlow, DeviceInfo, NodeCategory, NodeType, UiStateCache, all_node_specs,
+    DataFlow, NodeCategory, NodeType, UiStateCache, all_node_specs,
 };
 
 use crate::ui::icons::{UiIcon, node_icon_image, ui_icon_image};
 use crate::ui::state::{PaletteDragPayload, WorkflowTabState};
 use crate::ui::theme::{
-    ACCENT_AMBER, BG_CHROME, BG_HOVER, BG_PRESSED, BG_STATUS_BAR, BG_SURFACE, BG_SURFACE_CARD,
-    BG_TERMINAL_BODY, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE, ButtonStyle,
-    CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT,
-    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, studio_button, studio_checkbox,
-    studio_truncated_label,
+    ACCENT_AMBER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED, BG_STATUS_BAR, BG_SURFACE,
+    BG_SURFACE_CARD, BG_TERMINAL_BODY, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE,
+    ButtonStyle, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MENU_BG, MENU_BORDER, MenuItem,
+    STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    studio_button, studio_checkbox, studio_truncated_label,
 };
 
 #[derive(Default)]
@@ -25,9 +25,130 @@ pub struct PanelAction {
     pub disconnect: Option<(u64, usize, u64, usize)>,
     pub close_palette: bool,
     pub close_terminal: bool,
+    pub open_engine_devices: bool,
 }
 
-/// Renders the left collapsible "Palette & Sources" panel matching Python `LeftPalettePanel`.
+/// Renders the far-left VS Code Activity Bar (`Nodes`, `Devices`, `Apps` + bottom gear).
+pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) -> PanelAction {
+    let mut action = PanelAction::default();
+    let bar_rect = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(bar_rect, 0.0, BG_ACTIVITY_BAR);
+    ui.painter().line_segment(
+        [
+            Pos2::new(bar_rect.right(), bar_rect.top()),
+            Pos2::new(bar_rect.right(), bar_rect.bottom()),
+        ],
+        Stroke::new(1.0, BORDER_STRONG),
+    );
+
+    let items = [
+        (0usize, UiIcon::ActivityNodes, "Nodes", "Nodes Palette"),
+        (1usize, UiIcon::ActivityDevices, "Devices", "Audio Devices Palette"),
+        (2usize, UiIcon::ActivityApps, "Apps", "Running Applications Palette"),
+    ];
+
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.add_space(6.0);
+        let tile_w = bar_rect.width();
+        for (idx, icon, label, tip) in items {
+            let selected = ui_state.palette_visible && ui_state.palette_tab == idx;
+            let (rect, resp) =
+                ui.allocate_exact_size(Vec2::new(tile_w, 52.0), Sense::click());
+            let hovered = resp.hovered();
+            if hovered && !selected {
+                ui.painter().rect_filled(
+                    rect.shrink2(Vec2::new(4.0, 2.0)),
+                    CornerRadius::same(6),
+                    Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 8),
+                );
+            }
+            if selected {
+                ui.painter().line_segment(
+                    [
+                        Pos2::new(rect.left() + 1.0, rect.top() + 8.0),
+                        Pos2::new(rect.left() + 1.0, rect.bottom() - 8.0),
+                    ],
+                    Stroke::new(2.0, ACCENT_AMBER),
+                );
+            }
+
+            let tint = if selected {
+                ACCENT_AMBER
+            } else if hovered {
+                TEXT_PRIMARY
+            } else {
+                Color32::from_rgb(0x9A, 0x94, 0x8D)
+            };
+            let icon_rect = Rect::from_center_size(
+                Pos2::new(rect.center().x, rect.top() + 19.0),
+                Vec2::splat(20.0),
+            );
+            ui_icon_image(icon, 20.0).tint(tint).paint_at(ui, icon_rect);
+
+            ui.painter().text(
+                Pos2::new(rect.center().x, rect.top() + 39.0),
+                egui::Align2::CENTER_CENTER,
+                label,
+                egui::FontId::proportional(10.0),
+                tint,
+            );
+
+            let resp = resp
+                .on_hover_text(tip)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            resp.widget_info(move || {
+                egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label)
+            });
+            if resp.clicked() {
+                if ui_state.palette_visible && ui_state.palette_tab == idx {
+                    ui_state.palette_visible = false;
+                } else {
+                    ui_state.palette_tab = idx;
+                    ui_state.palette_visible = true;
+                }
+            }
+        }
+
+        let gear_h = 44.0;
+        let spacer_h = (ui.available_height() - gear_h - 6.0).max(0.0);
+        if spacer_h > 0.0 {
+            ui.add_space(spacer_h);
+        }
+        let (gear_rect, gear_resp) =
+            ui.allocate_exact_size(Vec2::new(tile_w, gear_h), Sense::click());
+        let gear_hov = gear_resp.hovered();
+        let gear_tint = if gear_hov {
+            TEXT_PRIMARY
+        } else {
+            Color32::from_rgb(0x9A, 0x94, 0x8D)
+        };
+        if gear_hov {
+            ui.painter().rect_filled(
+                gear_rect.shrink2(Vec2::new(6.0, 4.0)),
+                CornerRadius::same(6),
+                Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 8),
+            );
+        }
+        let gear_icon_rect = Rect::from_center_size(gear_rect.center(), Vec2::splat(20.0));
+        ui_icon_image(UiIcon::ActivitySettings, 20.0)
+            .tint(gear_tint)
+            .paint_at(ui, gear_icon_rect);
+        let gear_resp = gear_resp
+            .on_hover_text("Engine & Devices")
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        gear_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, "Engine & Devices Settings")
+        });
+        if gear_resp.clicked() {
+            action.open_engine_devices = true;
+        }
+    });
+
+    action
+}
+
+/// Renders the left collapsible sidebar matching the active Activity Bar item (`Nodes`, `Devices`, `Apps`).
 pub fn show_palette_panel(
     ui: &mut Ui,
     tab: &mut WorkflowTabState,
@@ -35,15 +156,25 @@ pub fn show_palette_panel(
     active_drag: &mut Option<PaletteDragPayload>,
 ) -> PanelAction {
     let mut action = PanelAction::default();
+    let header_title = match ui_state.palette_tab {
+        1 => "Devices",
+        2 => "Apps",
+        _ => "Nodes",
+    };
     Frame::NONE.fill(BG_WINDOW).show(ui, |ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             Frame::NONE
-                .inner_margin(Margin::symmetric(12, 8))
+                .inner_margin(Margin {
+                    left: 12,
+                    right: 8,
+                    top: 8,
+                    bottom: 6,
+                })
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("Palette & Sources")
+                            RichText::new(header_title)
                                 .strong()
                                 .color(Color32::from_rgb(0xED, 0xE9, 0xE3))
                                 .size(13.0),
@@ -60,13 +191,20 @@ pub fn show_palette_panel(
                                     idle_fg: TEXT_MUTED,
                                     hover_fg: CLOSE_BTN_HOVER_FG,
                                     padding: Vec2::ZERO,
-                                    min_size: Vec2::splat(22.0),
+                                    min_size: Vec2::splat(24.0),
                                     corner: 4,
                                     enabled: true,
                                 },
                                 RichText::new("×").size(14.0),
                             )
                             .on_hover_text("Close Node Palette Sidebar");
+                            close_resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    "Close Node Palette Sidebar",
+                                )
+                            });
                             if close_resp.clicked() {
                                 action.close_palette = true;
                             }
@@ -74,63 +212,42 @@ pub fn show_palette_panel(
                     });
                 });
 
-            let bar_w = ui.available_width();
-            let col_w = (bar_w / 3.0).max(40.0);
-            let (strip_rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, 30.0), Sense::hover());
-            ui.painter().line_segment(
-                [
-                    Pos2::new(strip_rect.left(), strip_rect.bottom()),
-                    Pos2::new(strip_rect.right(), strip_rect.bottom()),
-                ],
-                Stroke::new(1.0, BORDER_SUBTLE),
-            );
-            for (idx, label) in ["Nodes", "Devices", "Apps"].iter().enumerate() {
-                let selected = ui_state.palette_tab == idx;
-                let cell = Rect::from_min_size(
-                    Pos2::new(strip_rect.left() + idx as f32 * col_w, strip_rect.top()),
-                    Vec2::new(col_w, 30.0),
-                );
-                let resp = ui
-                    .interact(cell, ui.make_persistent_id(("pal_tab", idx)), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let hovered = resp.hovered();
-                let fg = if selected {
-                    TEXT_PRIMARY
-                } else if hovered {
-                    TEXT_INPUT
-                } else {
-                    TEXT_MUTED
-                };
-                if hovered && !selected {
-                    ui.painter().rect_filled(
-                        cell,
-                        0.0,
-                        Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 8),
-                    );
-                }
-                let mut rt = RichText::new(*label).size(12.0).color(fg);
-                if selected {
-                    rt = rt.strong();
-                }
-                ui.scope_builder(egui::UiBuilder::new().max_rect(cell), |ui| {
-                    ui.centered_and_justified(|ui| {
-                        ui.add(egui::Label::new(rt).selectable(false));
-                    });
+            Frame::NONE
+                .inner_margin(Margin {
+                    left: 8,
+                    right: 8,
+                    top: 2,
+                    bottom: 4,
+                })
+                .show(ui, |ui| {
+                    match ui_state.palette_tab {
+                        0 => show_nodes_filter_row(ui, tab),
+                        1 => show_search_box_row(
+                            ui,
+                            &mut tab.device_filter_text,
+                            "Search Devices...",
+                            ui.available_width(),
+                        ),
+                        _ => {
+                            show_search_box_row(
+                                ui,
+                                &mut tab.app_filter_text,
+                                "Search Apps / PID...",
+                                ui.available_width(),
+                            );
+                            ui.add_space(5.0);
+                            studio_checkbox(
+                                ui,
+                                &mut tab.apps_audio_only,
+                                "Audio-producing sessions only",
+                                11.5,
+                                1.0,
+                            );
+                        }
+                    }
                 });
-                if selected {
-                    ui.painter().line_segment(
-                        [
-                            Pos2::new(cell.left(), strip_rect.bottom()),
-                            Pos2::new(cell.right(), strip_rect.bottom()),
-                        ],
-                        Stroke::new(2.0, ACCENT_AMBER),
-                    );
-                }
-                if resp.clicked() {
-                    ui_state.palette_tab = idx;
-                }
-            }
 
+            let avail_for_scroll = (ui.available_height() - 8.0).max(40.0);
             ui.scope(|ui| {
                 let w = &mut ui.visuals_mut().widgets;
                 w.inactive.bg_fill = Color32::from_rgb(0x33, 0x2F, 0x2B);
@@ -138,24 +255,20 @@ pub fn show_palette_panel(
                 w.active.bg_fill = Color32::from_rgb(0x5E, 0x57, 0x50);
                 Frame::NONE
                     .inner_margin(Margin {
-                        left: 6,
-                        right: 4,
-                        top: 4,
+                        left: 8,
+                        right: 8,
+                        top: 2,
                         bottom: 6,
                     })
                     .show(ui, |ui| {
                         ScrollArea::vertical()
                             .id_salt("palette_scroll")
+                            .max_height(avail_for_scroll)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 match ui_state.palette_tab {
-                                    0 => show_nodes_tab(ui, &mut action, active_drag),
-                                    1 => show_devices_tab(
-                                        ui,
-                                        &tab.cached_devices,
-                                        &mut action,
-                                        active_drag,
-                                    ),
+                                    0 => show_nodes_tab(ui, tab, &mut action, active_drag),
+                                    1 => show_devices_tab(ui, tab, &mut action, active_drag),
                                     _ => show_apps_tab(ui, tab, &mut action, active_drag),
                                 }
                                 ui.add_space(4.0);
@@ -167,22 +280,148 @@ pub fn show_palette_panel(
     action
 }
 
+fn show_search_box_row(
+    ui: &mut Ui,
+    query: &mut String,
+    hint: &str,
+    target_w: f32,
+) {
+    let w = target_w.max(80.0);
+    Frame::NONE
+        .fill(Color32::from_rgb(0x16, 0x15, 0x14))
+        .stroke(Stroke::new(1.0, BORDER_STRONG))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(10, 3))
+        .show(ui, |ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new((w - 22.0).max(60.0), 18.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.add(ui_icon_image(UiIcon::Search, 13.0));
+                    ui.add(
+                        TextEdit::singleline(query)
+                            .hint_text(hint)
+                            .frame(Frame::NONE)
+                            .margin(Margin::ZERO)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .font(egui::FontId::proportional(11.5))
+                            .text_color(TEXT_INPUT)
+                            .desired_width(ui.available_width()),
+                    );
+                },
+            );
+        });
+}
+
+fn show_nodes_filter_row(ui: &mut Ui, tab: &mut WorkflowTabState) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), 26.0),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let cat_active = tab.node_category_filter.is_some();
+        let cat_tip = match tab.node_category_filter {
+            None => "Filter Category: All",
+            Some(NodeCategory::Source) => "Filter Category: Source Node",
+            Some(NodeCategory::Processing) => "Filter Category: Processing Node",
+            Some(NodeCategory::Output) => "Filter Category: Output Nodes",
+        };
+        let filter_resp = studio_button(
+            ui,
+            ButtonStyle {
+                idle_bg: Color32::from_rgb(0x1C, 0x1B, 0x19),
+                hover_bg: BG_HOVER,
+                pressed_bg: BG_PRESSED,
+                idle_border: if cat_active { ACCENT_AMBER } else { BORDER_STRONG },
+                hover_border: BORDER_HOVER,
+                idle_fg: TEXT_SECONDARY,
+                hover_fg: TEXT_PRIMARY,
+                padding: Vec2::ZERO,
+                min_size: Vec2::splat(24.0),
+                corner: 6,
+                enabled: true,
+            },
+            ui_icon_image(UiIcon::FilterFunnel, 13.0),
+        )
+        .on_hover_text(cat_tip);
+
+        egui::Popup::from_toggle_button_response(&filter_resp)
+            .kind(egui::PopupKind::Menu)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .gap(4.0)
+            .width(172.0)
+            .frame(
+                Frame::NONE
+                    .fill(MENU_BG)
+                    .stroke(Stroke::new(1.0, MENU_BORDER))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(5)),
+            )
+            .show(|ui| {
+                ui.set_width(162.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (opt, label) in [
+                    (None, "All"),
+                    (Some(NodeCategory::Source), "Source Node"),
+                    (Some(NodeCategory::Processing), "Processing Node"),
+                    (Some(NodeCategory::Output), "Output Nodes"),
+                ] {
+                    if MenuItem::new(label)
+                        .checked(tab.node_category_filter == opt)
+                        .ui(ui)
+                        .clicked()
+                    {
+                        tab.node_category_filter = opt;
+                        ui.close();
+                    }
+                }
+            });
+
+        let search_w = ui.available_width();
+        show_search_box_row(ui, &mut tab.node_filter_text, "Search Nodes...", search_w);
+    });
+}
+
 fn show_nodes_tab(
     ui: &mut Ui,
+    tab: &mut WorkflowTabState,
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
+
+    let specs = all_node_specs();
+    let needle = tab.node_filter_text.trim().to_ascii_lowercase();
     let sections = [
         ("SOURCE NODES", NodeCategory::Source),
         ("PROCESSING NODES", NodeCategory::Processing),
         ("OUTPUT NODES", NodeCategory::Output),
     ];
+    let mut rendered_any = false;
     for (idx, (heading, cat)) in sections.iter().enumerate() {
-        ui.add_space(if idx == 0 { 6.0 } else { 10.0 });
+        if let Some(only) = tab.node_category_filter
+            && only != *cat
+        {
+            continue;
+        }
+        let matching: Vec<_> = specs
+            .iter()
+            .filter(|s| {
+                s.category == *cat
+                    && (needle.is_empty()
+                        || s.title.to_ascii_lowercase().contains(&needle)
+                        || s.description.to_ascii_lowercase().contains(&needle))
+            })
+            .collect();
+        if matching.is_empty() {
+            continue;
+        }
+        rendered_any = true;
+        ui.add_space(if idx == 0 { 4.0 } else { 10.0 });
         ui.label(RichText::new(*heading).size(10.5).strong().color(TEXT_MUTED));
         ui.add_space(3.0);
-        for spec in all_node_specs().iter().filter(|s| s.category == *cat) {
+        for spec in matching {
             let payload = PaletteDragPayload {
                 node_type: spec.node_type,
                 device_id: None,
@@ -202,20 +441,25 @@ fn show_nodes_tab(
             );
         }
     }
+    if !rendered_any {
+        ui.add_space(8.0);
+        ui.label(RichText::new("No matching nodes").color(TEXT_MUTED));
+    }
 }
 
 fn show_devices_tab(
     ui: &mut Ui,
-    devices: &[DeviceInfo],
+    tab: &mut WorkflowTabState,
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
-    if devices.is_empty() {
+    if tab.cached_devices.is_empty() {
         ui.label(RichText::new("No Windows audio devices detected").color(TEXT_MUTED));
         return;
     }
-    for dev in devices {
+    let needle = tab.device_filter_text.trim().to_ascii_lowercase();
+    for dev in &tab.cached_devices {
         let node_type = match (dev.flow, dev.is_virtual) {
             (DataFlow::Capture, true) => NodeType::VirtualInput,
             (DataFlow::Capture, false) => NodeType::MicInput,
@@ -226,6 +470,9 @@ fn show_devices_tab(
         let virt_tag = if dev.is_virtual { " [VIRTUAL]" } else { "" };
         let def_tag = if dev.is_default { " *" } else { "" };
         let label = format!("[{flow_tag}]{virt_tag}{def_tag} {}", dev.name);
+        if !needle.is_empty() && !label.to_ascii_lowercase().contains(&needle) {
+            continue;
+        }
         let tip = format!("{label}\nID: {}\nRate: {} Hz | {}ch", dev.id, dev.sample_rate, dev.channels);
         let payload = PaletteDragPayload {
             node_type,
@@ -254,21 +501,6 @@ fn show_apps_tab(
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
-    ui.add_space(4.0);
-    ui.add(
-        TextEdit::singleline(&mut tab.app_filter_text)
-            .hint_text("Filter applications / PID...")
-            .desired_width(ui.available_width()),
-    );
-    ui.add_space(3.0);
-    studio_checkbox(
-        ui,
-        &mut tab.apps_audio_only,
-        "Audio-producing sessions only",
-        11.5,
-        1.0,
-    );
-    ui.add_space(4.0);
 
     let needle = tab.app_filter_text.trim().to_ascii_lowercase();
     let audio_only = tab.apps_audio_only;
@@ -344,7 +576,7 @@ fn render_palette_item(
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
-    let desired = Vec2::new(ui.available_width().max(120.0), 32.0);
+    let desired = Vec2::new(ui.available_width().max(120.0), 40.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click_and_drag());
     let hovered = resp.hovered();
     let bg = if hovered {
@@ -878,33 +1110,6 @@ pub fn show_status_bar(
                     .clicked()
                     {
                         ui_state.terminal_visible = !ui_state.terminal_visible;
-                    }
-
-                    if studio_button(
-                        ui,
-                        ButtonStyle {
-                            idle_bg: Color32::TRANSPARENT,
-                            hover_bg: BG_SURFACE_CARD,
-                            pressed_bg: BG_HOVER,
-                            idle_border: Color32::TRANSPARENT,
-                            hover_border: Color32::TRANSPARENT,
-                            idle_fg: if ui_state.palette_visible {
-                                TEXT_SECONDARY
-                            } else {
-                                TEXT_MUTED
-                            },
-                            hover_fg: TEXT_PRIMARY,
-                            padding: Vec2::new(8.0, 2.0),
-                            min_size: Vec2::new(0.0, 20.0),
-                            corner: 4,
-                            enabled: true,
-                        },
-                        (ui_icon_image(UiIcon::Palette, 13.0), RichText::new("Node Palette").size(11.0)),
-                    )
-                    .on_hover_text("Open / Close Node Palette Sidebar")
-                    .clicked()
-                    {
-                        ui_state.palette_visible = !ui_state.palette_visible;
                     }
                 });
             });

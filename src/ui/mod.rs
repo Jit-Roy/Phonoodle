@@ -18,18 +18,20 @@ use crate::core::{ConnectionModel, UiStateCache};
 use web_time::{Duration, Instant};
 
 use crate::ui::canvas::show_patchbay_canvas;
-use crate::ui::chrome::{TitlebarCommand, show_title_bar};
+use crate::ui::chrome::{TitlebarCommand, show_title_bar, show_workflow_tab_bar};
 use crate::ui::icons::{UiIcon, ui_icon_image};
-use crate::ui::panels::{show_palette_panel, show_status_bar, show_terminal_panel};
+use crate::ui::panels::{
+    show_activity_bar, show_palette_panel, show_status_bar, show_terminal_panel,
+};
 use crate::ui::state::{
     ClipboardData, PaletteDragPayload, WorkflowTabState, load_initial_studio_state,
     persist_studio_state,
 };
 use crate::ui::theme::{
-    ACCENT_AMBER, ACCENT_AMBER_HOVER, BG_CHROME, BG_HOVER, BG_PRESSED, BG_SURFACE,
-    BG_SURFACE_CARD, BG_SURFACE_HEADER, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE,
-    ButtonStyle, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MENU_BG, MENU_BORDER, TEXT_INPUT,
-    TEXT_PRIMARY, TEXT_SECONDARY, apply_studio_theme, studio_button,
+    ACCENT_AMBER, ACCENT_AMBER_HOVER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED,
+    BG_SURFACE, BG_SURFACE_CARD, BG_SURFACE_HEADER, BG_WINDOW, BORDER_HOVER, BORDER_STRONG,
+    BORDER_SUBTLE, ButtonStyle, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MENU_BG, MENU_BORDER,
+    TEXT_INPUT, TEXT_PRIMARY, TEXT_SECONDARY, apply_studio_theme, studio_button,
 };
 
 type FrameHook = Box<dyn FnMut(&egui::Context)>;
@@ -50,7 +52,9 @@ pub struct PhonoodleApp {
     missing_devices_modal: Option<String>,
     frame_hook: Option<FrameHook>,
     startup_frames: u8,
+    pub last_activity_rect: egui::Rect,
     pub last_palette_rect: egui::Rect,
+    pub last_tabbar_rect: egui::Rect,
     pub last_terminal_rect: egui::Rect,
     pub last_cursor_icon: egui::CursorIcon,
 }
@@ -106,7 +110,9 @@ impl PhonoodleApp {
             missing_devices_modal: None,
             frame_hook: None,
             startup_frames: 0,
+            last_activity_rect: egui::Rect::NOTHING,
             last_palette_rect: egui::Rect::NOTHING,
+            last_tabbar_rect: egui::Rect::NOTHING,
             last_terminal_rect: egui::Rect::NOTHING,
             last_cursor_icon: egui::CursorIcon::Default,
         }
@@ -850,6 +856,116 @@ impl PhonoodleApp {
         }
     }
 
+    fn render_left_docks(&mut self, ui: &mut egui::Ui) {
+        let before_pal_act = (self.ui_state.palette_visible, self.ui_state.palette_tab);
+        let act_resp = Panel::left("phonoodle_activity_bar")
+            .exact_size(52.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE.fill(BG_ACTIVITY_BAR).inner_margin(Margin::ZERO))
+            .show(ui, |ui| show_activity_bar(ui, &mut self.ui_state));
+        self.last_activity_rect = act_resp.response.rect;
+        if before_pal_act != (self.ui_state.palette_visible, self.ui_state.palette_tab) {
+            self.mark_cache_dirty();
+        }
+        if act_resp.inner.open_engine_devices {
+            if self.ui_state.terminal_visible && self.ui_state.terminal_tab == 2 {
+                self.ui_state.terminal_visible = false;
+            } else {
+                self.ui_state.terminal_tab = 2;
+                self.ui_state.terminal_visible = true;
+            }
+            self.mark_cache_dirty();
+        }
+
+        if self.ui_state.palette_visible {
+            let panel_resp = Panel::left("phonoodle_palette")
+                .exact_size(260.0)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(Frame::NONE.fill(BG_WINDOW).inner_margin(Margin::ZERO))
+                .show(ui, |ui| {
+                    let act = show_palette_panel(
+                        ui,
+                        &mut self.tabs[self.active_tab],
+                        &mut self.ui_state,
+                        &mut self.active_drag,
+                    );
+                    let r = ui.max_rect();
+                    ui.painter().line_segment(
+                        [r.right_top(), r.right_bottom()],
+                        egui::Stroke::new(1.0, BORDER_SUBTLE),
+                    );
+                    act
+                });
+            self.last_palette_rect = panel_resp.response.rect;
+            let act = panel_resp.inner;
+            if act.close_palette {
+                self.ui_state.palette_visible = false;
+                self.mark_cache_dirty();
+            }
+            if let Some(payload) = act.add_to_canvas {
+                let center = self.current_tab().view.center.to_pos2();
+                self.current_tab_mut()
+                    .add_node_at(payload, Pos2::new(center.x - 130.0, center.y - 40.0));
+                self.mark_cache_dirty();
+            }
+            if act.refresh_requested {
+                self.current_tab_mut().refresh_catalogs(true);
+            }
+        } else {
+            self.last_palette_rect = egui::Rect::NOTHING;
+        }
+    }
+
+    fn render_bottom_terminal(&mut self, ui: &mut egui::Ui, can_sync_dock_sizes: bool) {
+        if !self.ui_state.terminal_visible {
+            return;
+        }
+        let prev_hov = ui.visuals().widgets.hovered.fg_stroke;
+        let prev_act = ui.visuals().widgets.active.fg_stroke;
+        ui.visuals_mut().widgets.hovered.fg_stroke = egui::Stroke::NONE;
+        ui.visuals_mut().widgets.active.fg_stroke = egui::Stroke::NONE;
+        let term_resp = Panel::bottom("phonoodle_terminal")
+            .resizable(true)
+            .default_size(self.ui_state.terminal_height.clamp(120.0, 560.0))
+            .size_range(120.0..=560.0)
+            .show_separator_line(false)
+            .frame(
+                Frame::NONE
+                    .fill(crate::ui::theme::BG_TERMINAL_BODY)
+                    .inner_margin(Margin::ZERO),
+            )
+            .show(ui, |ui| {
+                show_terminal_panel(ui, &self.tabs[self.active_tab], &mut self.ui_state)
+            });
+        ui.visuals_mut().widgets.hovered.fg_stroke = prev_hov;
+        ui.visuals_mut().widgets.active.fg_stroke = prev_act;
+        let measured_h = term_resp.response.rect.height().round();
+        self.last_terminal_rect = term_resp.response.rect;
+        if can_sync_dock_sizes && (measured_h - self.ui_state.terminal_height).abs() >= 1.0 {
+            self.ui_state.terminal_height = measured_h.clamp(120.0, 560.0);
+            self.mark_cache_dirty();
+        }
+        let act = term_resp.inner;
+        if act.close_terminal {
+            self.ui_state.terminal_visible = false;
+            self.mark_cache_dirty();
+        }
+        if let Some((sn, sp, dn, dp)) = act.disconnect {
+            let tab = self.current_tab_mut();
+            let before = tab.project.clone();
+            tab.project.remove_connection(ConnectionModel {
+                src_node: sn,
+                src_port: sp,
+                dst_node: dn,
+                dst_port: dp,
+            });
+            tab.commit_edit("Disconnect Wire", before);
+            self.mark_cache_dirty();
+        }
+    }
+
     /// Runs one complete UI pass of Phonoodle Studio.
     pub fn render_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -867,11 +983,13 @@ impl PhonoodleApp {
 
         Panel::top("phonoodle_titlebar")
             .exact_size(38.0)
+            .resizable(false)
+            .show_separator_line(false)
             .frame(Frame::NONE.inner_margin(Margin::ZERO))
             .show(ui, |ui| {
                 let cmd = show_title_bar(
                     ui,
-                    &mut self.tabs,
+                    &self.tabs,
                     self.active_tab,
                     &mut self.ui_state,
                     self.clipboard.is_some(),
@@ -883,6 +1001,8 @@ impl PhonoodleApp {
 
         Panel::bottom("phonoodle_status_bar")
             .exact_size(26.0)
+            .resizable(false)
+            .show_separator_line(false)
             .frame(Frame::NONE.inner_margin(Margin::ZERO))
             .show(ui, |ui| {
                 let before_pal = self.ui_state.palette_visible;
@@ -917,110 +1037,48 @@ impl PhonoodleApp {
             && !ctx.input(|i| i.viewport().minimized.unwrap_or(false))
             && !(self.ui_state.window_maximized && ctx.content_rect().height() < 640.0);
 
-        if self.ui_state.palette_visible {
-            let panel_resp = Panel::left("phonoodle_palette")
-                .resizable(true)
-                .default_size(self.ui_state.palette_width.clamp(200.0, 560.0))
-                .size_range(200.0..=560.0)
-                .show_separator_line(false)
-                .frame(
-                    Frame::NONE
-                        .fill(BG_WINDOW)
-                        .inner_margin(Margin::ZERO),
-                )
-                .show(ui, |ui| {
-                    let act = show_palette_panel(
-                        ui,
-                        &mut self.tabs[self.active_tab],
-                        &mut self.ui_state,
-                        &mut self.active_drag,
-                    );
-                    let r = ui.max_rect();
-                    ui.painter().line_segment(
-                        [r.right_top(), r.right_bottom()],
-                        egui::Stroke::new(1.0, BORDER_SUBTLE),
-                    );
-                    act
-                });
-            let measured_w = panel_resp.response.rect.width().round();
-            self.last_palette_rect = panel_resp.response.rect;
-            if can_sync_dock_sizes && (measured_w - self.ui_state.palette_width).abs() >= 1.0 {
-                self.ui_state.palette_width = measured_w.clamp(200.0, 560.0);
-                self.mark_cache_dirty();
-            }
-            let act = panel_resp.inner;
-            if act.close_palette {
-                self.ui_state.palette_visible = false;
-                self.mark_cache_dirty();
-            }
-            if let Some(payload) = act.add_to_canvas {
-                let center = self.current_tab().view.center.to_pos2();
-                self.current_tab_mut()
-                    .add_node_at(payload, Pos2::new(center.x - 130.0, center.y - 40.0));
-                self.mark_cache_dirty();
-            }
-            if act.refresh_requested {
-                self.current_tab_mut().refresh_catalogs(true);
-            }
-        }
+        self.render_left_docks(ui);
 
-        if self.ui_state.terminal_visible {
-            let term_resp = Panel::bottom("phonoodle_terminal")
-                .resizable(true)
-                .default_size(self.ui_state.terminal_height.clamp(120.0, 560.0))
-                .size_range(120.0..=560.0)
-                .show_separator_line(false)
-                .frame(
-                    Frame::NONE
-                        .fill(crate::ui::theme::BG_TERMINAL_BODY)
-                        .inner_margin(Margin::ZERO),
-                )
-                .show(ui, |ui| {
-                    show_terminal_panel(ui, &self.tabs[self.active_tab], &mut self.ui_state)
-                });
-            let measured_h = term_resp.response.rect.height().round();
-            self.last_terminal_rect = term_resp.response.rect;
-            if can_sync_dock_sizes && (measured_h - self.ui_state.terminal_height).abs() >= 1.0 {
-                self.ui_state.terminal_height = measured_h.clamp(120.0, 560.0);
-                self.mark_cache_dirty();
-            }
-            let act = term_resp.inner;
-            if act.close_terminal {
-                self.ui_state.terminal_visible = false;
-                self.mark_cache_dirty();
-            }
-            if let Some((sn, sp, dn, dp)) = act.disconnect {
-                let tab = self.current_tab_mut();
-                let before = tab.project.clone();
-                tab.project.remove_connection(ConnectionModel {
-                    src_node: sn,
-                    src_port: sp,
-                    dst_node: dn,
-                    dst_port: dp,
-                });
-                tab.commit_edit("Disconnect Wire", before);
-                self.mark_cache_dirty();
-            }
-        }
+        let tabbar_resp = Panel::top("phonoodle_workflow_tabs")
+            .exact_size(36.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE.inner_margin(Margin::ZERO))
+            .show(ui, |ui| {
+                let cmd = show_workflow_tab_bar(ui, &mut self.tabs, self.active_tab);
+                if cmd != TitlebarCommand::None {
+                    self.execute_command(&ctx, cmd);
+                }
+            });
+        self.last_tabbar_rect = tabbar_resp.response.rect;
 
-        let mut copy_req = false;
-        let mut paste_req = false;
+        self.render_bottom_terminal(ui, can_sync_dock_sizes);
+
         let clip_avail = self.clipboard.is_some();
-        CentralPanel::no_frame().show(ui, |ui| {
-            show_patchbay_canvas(
-                ui,
-                &mut self.tabs[self.active_tab],
-                &mut self.active_drag,
-                clip_avail,
-                &mut copy_req,
-                &mut paste_req,
-            );
-        });
-        if copy_req {
+        let canvas_action = CentralPanel::no_frame()
+            .show(ui, |ui| {
+                show_patchbay_canvas(
+                    ui,
+                    &mut self.tabs[self.active_tab],
+                    &mut self.active_drag,
+                    clip_avail,
+                )
+            })
+            .inner;
+        if canvas_action.copy_requested {
             self.execute_command(&ctx, TitlebarCommand::Copy);
         }
-        if paste_req {
+        if canvas_action.paste_requested {
             self.execute_command(&ctx, TitlebarCommand::Paste);
+        }
+        if canvas_action.save_requested {
+            self.execute_command(&ctx, TitlebarCommand::SaveFile);
+        }
+        if canvas_action.refresh_requested {
+            self.execute_command(&ctx, TitlebarCommand::RefreshDevices);
+        }
+        if canvas_action.toggle_engine_requested {
+            self.execute_command(&ctx, TitlebarCommand::ToggleEngine);
         }
 
         if let Some((msg, t0)) = &self.status_toast {

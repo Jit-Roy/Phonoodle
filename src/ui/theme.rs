@@ -11,6 +11,7 @@ pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x25, 0x23, 0x20);
 pub const BG_MAIN: Color32 = Color32::from_rgb(0x12, 0x11, 0x10);
 pub const BG_WINDOW: Color32 = Color32::from_rgb(0x16, 0x15, 0x14);
 pub const BG_CHROME: Color32 = Color32::from_rgb(0x16, 0x15, 0x14);
+pub const BG_ACTIVITY_BAR: Color32 = Color32::from_rgb(0x1E, 0x1C, 0x1A);
 pub const BG_CHROME_HOVER: Color32 = Color32::from_rgb(0x23, 0x21, 0x1E);
 pub const BG_TERMINAL_BODY: Color32 = Color32::from_rgb(0x14, 0x13, 0x12);
 pub const BG_STATUS_BAR: Color32 = Color32::from_rgb(0x15, 0x14, 0x13);
@@ -149,22 +150,25 @@ pub fn apply_studio_theme(ctx: &egui::Context) {
     style.spacing.menu_margin = Margin::same(5);
     style.spacing.slider_width = 120.0;
     style.spacing.scroll = egui::style::ScrollStyle {
-        floating: false,
+        floating: true,
+        floating_width: 6.0,
+        floating_allocated_width: 0.0,
         bar_width: 7.0,
         bar_inner_margin: 2.0,
         bar_outer_margin: 2.0,
         handle_min_length: 24.0,
-        dormant_handle_opacity: 0.9,
+        foreground_color: false,
+        dormant_handle_opacity: 0.0,
         dormant_background_opacity: 0.0,
-        active_handle_opacity: 1.0,
-        active_background_opacity: 0.35,
+        active_handle_opacity: 0.75,
+        active_background_opacity: 0.0,
         interact_handle_opacity: 1.0,
-        interact_background_opacity: 0.5,
+        interact_background_opacity: 0.35,
         fade: egui::style::ScrollFadeStyle {
             strength: 0.0,
             size: 0.0,
         },
-        ..egui::style::ScrollStyle::solid()
+        ..egui::style::ScrollStyle::floating()
     };
     ctx.set_theme(egui::Theme::Dark);
     ctx.set_style_of(egui::Theme::Dark, style);
