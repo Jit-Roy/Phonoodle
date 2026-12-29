@@ -625,12 +625,6 @@ pub fn node_min_width(node_type: NodeType) -> f32 {
 }
 
 #[must_use]
-pub fn estimate_node_size(node: &NodeModel, collapsed: bool) -> (f32, f32) {
-    let has_offline = !node.device_available && !node.device_id.is_empty();
-    estimate_node_size_inner(node, collapsed, has_offline)
-}
-
-#[must_use]
 pub fn estimate_node_size_with_devices(
     node: &NodeModel,
     collapsed: bool,

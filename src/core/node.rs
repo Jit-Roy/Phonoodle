@@ -133,15 +133,6 @@ impl NodeType {
     }
 
     #[must_use]
-    pub const fn accent_hex(self) -> &'static str {
-        match self.spec().category {
-            NodeCategory::Source => "#58B98D",
-            NodeCategory::Processing => "#D9708A",
-            NodeCategory::Output => "#6B9AD9",
-        }
-    }
-
-    #[must_use]
     pub const fn spec(self) -> NodeSpec {
         node_spec(self)
     }
@@ -407,12 +398,6 @@ impl NodeModel {
         }
     }
 
-    pub fn set_eq_gain(&mut self, band: usize, db: f32) {
-        if band < self.eq_gains_db.len() {
-            self.eq_gains_db[band] = db.clamp(-18.0, 18.0);
-        }
-    }
-
     #[must_use]
     pub const fn spec(&self) -> NodeSpec {
         node_spec(self.node_type)
@@ -426,42 +411,6 @@ impl NodeModel {
         } else {
             trimmed
         }
-    }
-
-    #[must_use]
-    pub fn resolved_device_id(&self) -> String {
-        if self.node_type == NodeType::AudioPlayer && self.device_id.is_empty() {
-            format!("player://{}", self.id)
-        } else {
-            self.device_id.clone()
-        }
-    }
-
-    #[must_use]
-    pub fn to_engine_json(&self) -> serde_json::Value {
-        let ch_l = if matches!(self.channel_map[0], -1..=2) {
-            self.channel_map[0]
-        } else {
-            0
-        };
-        let ch_r = if matches!(self.channel_map[1], -1..=2) {
-            self.channel_map[1]
-        } else {
-            1
-        };
-        let eq: Vec<f32> = self.eq_gains_db.iter().map(|v| v.clamp(-18.0, 18.0)).collect();
-        serde_json::json!({
-            "id": self.id,
-            "type": self.node_type.as_i32(),
-            "device_id": self.resolved_device_id(),
-            "pid": if self.capture_pid > 0 { self.capture_pid } else { self.pid },
-            "file_path": self.file_path,
-            "volume": self.volume.clamp(0.0, 2.0),
-            "gain_db": self.gain_db.clamp(-60.0, 24.0),
-            "muted": self.muted,
-            "channel_map": [ch_l, ch_r],
-            "eq_gains_db": eq,
-        })
     }
 
     #[must_use]

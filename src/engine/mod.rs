@@ -344,10 +344,6 @@ impl PhonoodleEngine {
         self.shared.push_source(node_id, stereo)
     }
 
-    pub fn clear_source_audio(&self, node_id: u64) {
-        self.shared.clear_source(node_id);
-    }
-
     pub fn pop_sink_audio(&self, node_id: u64, out_stereo: &mut [f32]) -> usize {
         if let Ok(guard) = self.shared.resources.lock()
             && let Some(res) = guard.get(&node_id)
@@ -411,11 +407,6 @@ impl PhonoodleEngine {
     #[must_use]
     pub fn player_status(&self, node_id: u64) -> PlayerNodeStatus {
         self.player_mgr.status(node_id)
-    }
-
-    #[must_use]
-    pub fn is_player_playing(&self, node_id: u64) -> bool {
-        self.player_mgr.is_playing(node_id)
     }
 
     #[must_use]

@@ -34,8 +34,6 @@ use crate::ui::theme::{
     TEXT_INPUT, TEXT_PRIMARY, TEXT_SECONDARY, apply_studio_theme, studio_button,
 };
 
-type FrameHook = Box<dyn FnMut(&egui::Context)>;
-
 /// Root Studio state implementing `eframe::App`.
 pub struct PhonoodleApp {
     pub tabs: Vec<WorkflowTabState>,
@@ -50,7 +48,6 @@ pub struct PhonoodleApp {
     dirty_cache: bool,
     status_toast: Option<(String, Instant)>,
     missing_devices_modal: Option<String>,
-    frame_hook: Option<FrameHook>,
     startup_frames: u8,
     pub last_activity_rect: egui::Rect,
     pub last_palette_rect: egui::Rect,
@@ -109,7 +106,6 @@ impl PhonoodleApp {
             dirty_cache: false,
             status_toast: None,
             missing_devices_modal: None,
-            frame_hook: None,
             startup_frames: 0,
             last_activity_rect: egui::Rect::NOTHING,
             last_palette_rect: egui::Rect::NOTHING,
@@ -118,10 +114,6 @@ impl PhonoodleApp {
             last_statusbar_rect: egui::Rect::NOTHING,
             last_cursor_icon: egui::CursorIcon::Default,
         }
-    }
-
-    pub fn set_frame_hook(&mut self, hook: FrameHook) {
-        self.frame_hook = Some(hook);
     }
 
     fn current_tab(&self) -> &WorkflowTabState {
@@ -1097,9 +1089,6 @@ impl PhonoodleApp {
         }
 
         self.last_cursor_icon = ctx.output(|o| o.cursor_icon);
-        if let Some(hook) = self.frame_hook.as_mut() {
-            hook(&ctx);
-        }
     }
 }
 

@@ -7,12 +7,9 @@ use crate::core::{NodeCategory, NodeType};
 use crate::ui::icons::{UiIcon, ui_icon_image};
 
 pub const BG_CANVAS: Color32 = Color32::from_rgb(0x11, 0x10, 0x0F);
-pub const CANVAS_DOT: Color32 = Color32::from_rgb(0x25, 0x23, 0x20);
-pub const BG_MAIN: Color32 = Color32::from_rgb(0x12, 0x11, 0x10);
 pub const BG_WINDOW: Color32 = Color32::from_rgb(0x16, 0x15, 0x14);
 pub const BG_CHROME: Color32 = Color32::from_rgb(0x16, 0x15, 0x14);
 pub const BG_ACTIVITY_BAR: Color32 = Color32::from_rgb(0x1E, 0x1C, 0x1A);
-pub const BG_CHROME_HOVER: Color32 = Color32::from_rgb(0x23, 0x21, 0x1E);
 pub const BG_TERMINAL_BODY: Color32 = Color32::from_rgb(0x14, 0x13, 0x12);
 pub const BG_STATUS_BAR: Color32 = BG_CANVAS;
 pub const BG_SURFACE: Color32 = Color32::from_rgb(0x20, 0x1E, 0x1C);
@@ -42,17 +39,10 @@ pub const PORT_OUTPUT_COLOR: Color32 = Color32::from_rgb(0x58, 0xB9, 0x8D);
 pub const WIRE_IDLE_COLOR: Color32 = Color32::from_rgb(0x82, 0xB6, 0xD8);
 pub const WIRE_ACTIVE_COLOR: Color32 = Color32::from_rgb(0x9A, 0xD0, 0xF5);
 
-pub const RUN_BTN_BG: Color32 = Color32::from_rgb(0x19, 0x2A, 0x20);
-pub const RUN_BTN_HOVER_BG: Color32 = Color32::from_rgb(0x21, 0x38, 0x2A);
-pub const RUN_BTN_BORDER: Color32 = Color32::from_rgb(0x2E, 0x5B, 0x40);
-pub const RUN_BTN_HOVER_BORDER: Color32 = Color32::from_rgb(0x3B, 0x76, 0x52);
-pub const RUN_BTN_TEXT: Color32 = Color32::from_rgb(0xE7, 0xF7, 0xED);
-
 pub const STOP_BTN_BG: Color32 = Color32::from_rgb(0x2C, 0x1B, 0x1A);
 pub const STOP_BTN_HOVER_BG: Color32 = Color32::from_rgb(0x3A, 0x23, 0x21);
 pub const STOP_BTN_BORDER: Color32 = Color32::from_rgb(0x63, 0x35, 0x31);
 pub const STOP_BTN_HOVER_BORDER: Color32 = Color32::from_rgb(0x7D, 0x42, 0x3D);
-pub const STOP_BTN_TEXT: Color32 = Color32::from_rgb(0xFC, 0xE8, 0xE6);
 
 pub const LOOP_ON_BG: Color32 = Color32::from_rgb(0x1B, 0x2E, 0x24);
 pub const LOOP_ON_HOVER_BG: Color32 = Color32::from_rgb(0x24, 0x3D, 0x30);
@@ -74,15 +64,6 @@ pub const CLOSE_BTN_HOVER_BG: Color32 = Color32::from_rgb(0x36, 0x25, 0x23);
 pub const CLOSE_BTN_HOVER_FG: Color32 = Color32::from_rgb(0xF2, 0x9A, 0x94);
 pub const WIN_CLOSE_RED: Color32 = Color32::from_rgb(0xE8, 0x11, 0x23);
 pub const WIN_CLOSE_PRESSED: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x1C);
-
-pub const TAB_ACCENT_HEX_COLORS: [Color32; 6] = [
-    Color32::from_rgb(0xE8, 0x92, 0x2D),
-    Color32::from_rgb(0x58, 0xB9, 0x8D),
-    Color32::from_rgb(0x6B, 0x9A, 0xD9),
-    Color32::from_rgb(0xD9, 0x70, 0x8A),
-    Color32::from_rgb(0xDF, 0xB2, 0x3B),
-    Color32::from_rgb(0x82, 0xB6, 0xD8),
-];
 
 /// Canvas node geometry constants matching Phonoodle Python's `canvas.py`.
 pub const NODE_DEFAULT_WIDTH: f32 = 268.0;

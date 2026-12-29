@@ -2,24 +2,20 @@ use egui::{Image, ImageSource, Vec2};
 use crate::core::NodeType;
 
 pub const APP_ICON_SVG: ImageSource<'static> = egui::include_image!("../../assets/icons/app_icon.svg");
-pub const APP_SYMBOL_SVG: ImageSource<'static> = egui::include_image!("../../assets/icons/app_icon_symbol.svg");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiIcon {
     ActivityApps,
     ActivityDevices,
     ActivityNodes,
-    ActivitySettings,
     ChevronDown,
     CloseTab,
     Delete,
     FilterFunnel,
     Folder,
     NewWorkflow,
-    Palette,
     PlayerPause,
     PlayerPlay,
-    PlayerStop,
     PlayBtn,
     PlayMono,
     Redo,
@@ -28,7 +24,6 @@ pub enum UiIcon {
     SaveFile,
     Search,
     SelectAll,
-    Sliders,
     StopBtn,
     Terminal,
     Undo,
@@ -48,17 +43,14 @@ pub const fn ui_icon_source(icon: UiIcon) -> ImageSource<'static> {
         UiIcon::ActivityApps => egui::include_image!("../../assets/icons/ui/activity_apps.svg"),
         UiIcon::ActivityDevices => egui::include_image!("../../assets/icons/ui/activity_devices.svg"),
         UiIcon::ActivityNodes => egui::include_image!("../../assets/icons/ui/activity_nodes.svg"),
-        UiIcon::ActivitySettings => egui::include_image!("../../assets/icons/ui/activity_settings.svg"),
         UiIcon::ChevronDown => egui::include_image!("../../assets/icons/ui/chevron_down.svg"),
         UiIcon::CloseTab => egui::include_image!("../../assets/icons/ui/close_tab.svg"),
         UiIcon::Delete => egui::include_image!("../../assets/icons/ui/delete.svg"),
         UiIcon::FilterFunnel => egui::include_image!("../../assets/icons/ui/filter_funnel.svg"),
         UiIcon::Folder => egui::include_image!("../../assets/icons/ui/folder.svg"),
         UiIcon::NewWorkflow => egui::include_image!("../../assets/icons/ui/new_workflow.svg"),
-        UiIcon::Palette => egui::include_image!("../../assets/icons/ui/palette.svg"),
         UiIcon::PlayerPause => egui::include_image!("../../assets/icons/ui/player_pause.svg"),
         UiIcon::PlayerPlay => egui::include_image!("../../assets/icons/ui/player_play.svg"),
-        UiIcon::PlayerStop => egui::include_image!("../../assets/icons/ui/player_stop.svg"),
         UiIcon::PlayBtn => egui::include_image!("../../assets/icons/ui/play_btn.svg"),
         UiIcon::PlayMono => egui::include_image!("../../assets/icons/ui/play_mono.svg"),
         UiIcon::Redo => egui::include_image!("../../assets/icons/ui/redo.svg"),
@@ -67,7 +59,6 @@ pub const fn ui_icon_source(icon: UiIcon) -> ImageSource<'static> {
         UiIcon::SaveFile => egui::include_image!("../../assets/icons/ui/save_file.svg"),
         UiIcon::Search => egui::include_image!("../../assets/icons/ui/search.svg"),
         UiIcon::SelectAll => egui::include_image!("../../assets/icons/ui/select_all.svg"),
-        UiIcon::Sliders => egui::include_image!("../../assets/icons/ui/sliders.svg"),
         UiIcon::StopBtn => egui::include_image!("../../assets/icons/ui/stop_btn.svg"),
         UiIcon::Terminal => egui::include_image!("../../assets/icons/ui/terminal.svg"),
         UiIcon::Undo => egui::include_image!("../../assets/icons/ui/undo.svg"),

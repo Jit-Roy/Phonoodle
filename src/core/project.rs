@@ -210,14 +210,6 @@ impl ProjectModel {
     }
 
     #[must_use]
-    pub fn to_engine_payload(&self) -> serde_json::Value {
-        serde_json::json!({
-            "nodes": self.nodes.values().map(NodeModel::to_engine_json).collect::<Vec<_>>(),
-            "connections": self.connections,
-        })
-    }
-
-    #[must_use]
     pub fn to_project_json(&self) -> serde_json::Value {
         serde_json::json!({
             "version": 1,

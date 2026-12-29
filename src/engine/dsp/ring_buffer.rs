@@ -42,11 +42,6 @@ impl StereoRingBuffer {
         w.wrapping_sub(r).min(self.cap_frames)
     }
 
-    #[must_use]
-    pub fn available_write(&self) -> usize {
-        self.cap_frames.saturating_sub(self.available_read())
-    }
-
     pub fn write(&self, stereo: &[f32]) -> usize {
         if self.clearing.load(Ordering::Acquire) {
             return 0;
