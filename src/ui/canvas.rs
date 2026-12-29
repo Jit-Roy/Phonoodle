@@ -19,7 +19,7 @@ use crate::ui::state::{
 };
 use crate::ui::theme::{
     ACCENT_AMBER, ACCENT_AMBER_HOVER, BG_CANVAS, BG_HOVER, BG_PRESSED, BG_SURFACE, BG_SURFACE_CARD,
-    BG_SURFACE_HEADER, BG_WIDGET, BG_WINDOW, BORDER_STRONG, BORDER_SUBTLE, ButtonStyle, CANVAS_DOT,
+    BG_SURFACE_HEADER, BG_WIDGET, BG_WINDOW, BORDER_STRONG, BORDER_SUBTLE, ButtonStyle,
     LOOP_ON_BG, LOOP_ON_BORDER, LOOP_ON_HOVER_BG, LOOP_ON_TEXT, MenuItem, NODE_BORDER,
     NODE_HEADER_HEIGHT, NODE_PORT_ROW_HEIGHT, PORT_INPUT_COLOR, PORT_OUTPUT_COLOR, PORT_RADIUS,
     STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT, TEXT_PRIMARY, TEXT_SECONDARY,
@@ -66,29 +66,6 @@ fn port_world_pos(
     Some(Pos2::new(x, y))
 }
 
-fn draw_dot_grid(painter: &egui::Painter, rect: Rect, view: &ViewState) {
-    painter.rect_filled(rect, 0.0, BG_CANVAS);
-    let step = 28.0 * view.zoom;
-    if step < 8.0 {
-        return;
-    }
-    let tl_world = screen_to_world(rect, view, rect.min);
-    let start_wx = (tl_world.x / 28.0).floor() * 28.0;
-    let start_wy = (tl_world.y / 28.0).floor() * 28.0;
-    let origin = world_to_screen(rect, view, Pos2::new(start_wx, start_wy));
-    let radius = (1.15 * view.zoom).clamp(0.7, 2.2);
-
-    let mut x = origin.x;
-    while x <= rect.right() {
-        let mut y = origin.y;
-        while y <= rect.bottom() {
-            painter.circle_filled(Pos2::new(x, y), radius, CANVAS_DOT);
-            y += step;
-        }
-        x += step;
-    }
-}
-
 fn cubic_wire_shape(p0: Pos2, p3: Pos2, zoom: f32, stroke: Stroke) -> CubicBezierShape {
     let dx = (p3.x - p0.x).abs() * 0.48;
     let tangent = dx.max(48.0 * zoom);
@@ -133,7 +110,7 @@ pub fn show_patchbay_canvas(
     let canvas_resp = ui.allocate_rect(rect, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
 
-    draw_dot_grid(&painter, rect, &tab.view);
+    painter.rect_filled(rect, 0.0, BG_CANVAS);
     handle_canvas_navigation(ui, rect, &canvas_resp, tab);
 
     let pointer_pos = ui.input(|i| i.pointer.interact_pos());

@@ -752,25 +752,6 @@ fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelA
 }
 
 fn show_devices_stats_tab(ui: &mut Ui, tab: &WorkflowTabState) {
-    let s = &tab.stats;
-    let state = if s.running { "RUNNING" } else { "STOPPED" };
-    let summary = format!(
-        "State: {state} | {} Hz / {} frames | Nodes: {} | Links: {} | CPU: {:.2}% | XRUNs: {} | Virtual Endpoints: {}",
-        s.sample_rate.max(48_000),
-        s.block_frames.max(480),
-        s.active_nodes,
-        s.active_connections,
-        s.cpu_load_percent,
-        s.total_xruns,
-        s.virtual_endpoints
-    );
-    ui.label(
-        RichText::new(summary)
-            .strong()
-            .color(Color32::from_rgb(0xEA, 0xE6, 0xE0)),
-    );
-    ui.add_space(4.0);
-
     let total_w = ui.available_width().max(400.0);
     let col_w = total_w / 4.0;
     let (hdr_rect, _) = ui.allocate_exact_size(Vec2::new(total_w, 26.0), Sense::hover());
@@ -817,13 +798,6 @@ fn show_devices_stats_tab(ui: &mut Ui, tab: &WorkflowTabState) {
 }
 
 fn show_logs_tab(ui: &mut Ui, tab: &WorkflowTabState) {
-    let count_txt = if tab.logs.is_empty() {
-        "Engine & Session Logs".to_owned()
-    } else {
-        format!("Engine & Session Logs ({})", tab.logs.len())
-    };
-    ui.label(RichText::new(count_txt).size(11.5).color(TEXT_SECONDARY));
-    ui.add_space(4.0);
     if tab.logs.is_empty() {
         ui.label(RichText::new("No engine logs yet").color(TEXT_MUTED));
         return;

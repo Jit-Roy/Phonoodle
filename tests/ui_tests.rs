@@ -221,13 +221,32 @@ fn parity_node_cards_and_all_bottom_terminal_pages() {
     harness.get_by_label("Logs").click();
     harness.step();
     assert_eq!(harness.state().ui_state.terminal_tab, 3);
-    assert!(has_label(&harness, "Engine & Session Logs"));
     assert!(!has_label(&harness, "Clear"));
 
     // Undo connection check
     harness.state_mut().tabs[0].undo_edit();
     harness.step();
     assert_eq!(harness.state().tabs[0].project.connections.len(), 0);
+}
+
+#[test]
+fn terminal_engine_devices_and_logs_omit_summary_headers() {
+    let mut harness = test_harness();
+    harness.step();
+
+    harness.get_by_label("Engine & Devices").click();
+    harness.step();
+    for col in ["Device Name", "Direction", "Rate", "Kind"] {
+        assert!(has_label(&harness, col), "missing Engine & Devices col: {col}");
+    }
+    assert!(!has_label(&harness, "Virtual Endpoints"));
+
+    harness.get_by_label("Logs").click();
+    harness.step();
+    assert_eq!(harness.state().ui_state.terminal_tab, 3);
+    assert!(!has_label(&harness, "Engine & Session Logs"));
+    assert!(has_label(&harness, "No engine logs yet"));
+    assert!(!has_label(&harness, "Clear"));
 }
 
 fn settle(harness: &mut Harness<'_, PhonoodleApp>) {
