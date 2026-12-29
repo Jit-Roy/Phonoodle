@@ -23,23 +23,6 @@
 
 ---
 
-## Workspace Architecture
-
-```text
-Phonoodle/
-├── Cargo.toml          # Rust package manifest & dependencies
-├── Cargo.lock          # Locked dependency versions
-├── src/
-│   ├── main.rs         # Desktop entry point & borderless viewport setup
-│   ├── lib.rs          # Library root exporting core, engine, and ui
-│   ├── window_frame.rs # Custom Win32 borderless window frame & Aero Snap
-│   ├── core/           # Graph model, node catalog, undo/redo history, JSON cache
-│   ├── engine/         # WASAPI capture/output, graph snapshot compiler, player, recorder & dsp/
-│   └── ui/             # Custom egui patchbay canvas, titlebar/tabs, palette, terminal & icons
-├── tests/              # Integration tests (model, dsp, engine, ui)
-└── assets/             # Embedded SVG/ICO/PNG icons and branding assets
-```
-
 ## Download (Standalone Release)
 
 Ready-to-run standalone executable for Windows (zero runtime dependencies):
