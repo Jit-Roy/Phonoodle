@@ -68,10 +68,12 @@ fn parity_titlebar_docks_and_all_palette_pages() {
     };
     click_activity_tab(&mut harness, "Devices");
     assert_eq!(harness.state().ui_state.palette_tab, 1);
+    assert!(has_label(&harness, "Filter Devices: All"));
 
     click_activity_tab(&mut harness, "Apps");
     assert_eq!(harness.state().ui_state.palette_tab, 2);
-    assert!(has_label(&harness, "Audio-producing sessions only"));
+    assert!(has_label(&harness, "Filter Apps: All"));
+    assert!(!has_label(&harness, "Audio-producing sessions only"));
 
     // Clicking active Activity Bar item toggles sidebar closed, clicking again reopens
     click_activity_tab(&mut harness, "Apps");
@@ -673,11 +675,25 @@ fn interactive_node_controls_popup_and_docks() {
     file_menu_btn.click();
     settle(&mut harness);
 
-    // 7. Palette Apps checkbox & Terminal Active Connections Disconnect button
+    // 7. Palette Devices & Apps filter popups + Terminal Active Connections Disconnect button
+    harness.get_by_label("Devices").click();
+    settle(&mut harness);
+    assert!(harness.state().tabs[0].device_filter.is_none());
+    harness.get_by_label("Filter Devices: All").click();
+    settle(&mut harness);
+    harness.get_by_label("Input Devices").click();
+    settle(&mut harness);
+    assert_eq!(
+        harness.state().tabs[0].device_filter,
+        Some(phonoodle::ui::state::DeviceFilter::Input)
+    );
+
     harness.get_by_label("Apps").click();
     settle(&mut harness);
     assert!(!harness.state().tabs[0].apps_audio_only);
-    harness.get_by_label("Audio-producing sessions only").click();
+    harness.get_by_label("Filter Apps: All").click();
+    settle(&mut harness);
+    harness.get_by_label("Audio Processes Only").click();
     settle(&mut harness);
     assert!(harness.state().tabs[0].apps_audio_only);
 

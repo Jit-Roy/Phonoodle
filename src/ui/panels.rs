@@ -8,13 +8,13 @@ use crate::core::{
 };
 
 use crate::ui::icons::{UiIcon, node_icon_image, ui_icon_image};
-use crate::ui::state::{PaletteDragPayload, WorkflowTabState};
+use crate::ui::state::{DeviceFilter, PaletteDragPayload, WorkflowTabState};
 use crate::ui::theme::{
     ACCENT_AMBER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED, BG_STATUS_BAR, BG_SURFACE,
     BG_SURFACE_CARD, BG_TERMINAL_BODY, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE,
     ButtonStyle, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MENU_BG, MENU_BORDER, MenuItem,
     STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
-    studio_button, studio_checkbox, studio_truncated_label,
+    studio_button, studio_truncated_label,
 };
 
 #[derive(Default)]
@@ -219,32 +219,45 @@ pub fn show_palette_panel(
                     top: 2,
                     bottom: 4,
                 })
-                .show(ui, |ui| {
-                    match ui_state.palette_tab {
-                        0 => show_nodes_filter_row(ui, tab),
-                        1 => show_search_box_row(
-                            ui,
-                            &mut tab.device_filter_text,
-                            "Search Devices...",
-                            ui.available_width(),
-                        ),
-                        _ => {
-                            show_search_box_row(
-                                ui,
-                                &mut tab.app_filter_text,
-                                "Search Apps / PID...",
-                                ui.available_width(),
-                            );
-                            ui.add_space(5.0);
-                            studio_checkbox(
-                                ui,
-                                &mut tab.apps_audio_only,
-                                "Audio-producing sessions only",
-                                11.5,
-                                1.0,
-                            );
-                        }
-                    }
+                .show(ui, |ui| match ui_state.palette_tab {
+                    0 => show_palette_search_filter_row(
+                        ui,
+                        &mut tab.node_filter_text,
+                        "Search Nodes...",
+                        &mut tab.node_category_filter,
+                        None,
+                        "Filter Category",
+                        &[
+                            (None, "All"),
+                            (Some(NodeCategory::Source), "Source Node"),
+                            (Some(NodeCategory::Processing), "Processing Node"),
+                            (Some(NodeCategory::Output), "Output Nodes"),
+                        ],
+                    ),
+                    1 => show_palette_search_filter_row(
+                        ui,
+                        &mut tab.device_filter_text,
+                        "Search Devices...",
+                        &mut tab.device_filter,
+                        None,
+                        "Filter Devices",
+                        &[
+                            (None, "All"),
+                            (Some(DeviceFilter::Input), "Input Devices"),
+                            (Some(DeviceFilter::Output), "Output Devices"),
+                            (Some(DeviceFilter::Physical), "Physical Devices"),
+                            (Some(DeviceFilter::Virtual), "Virtual Devices"),
+                        ],
+                    ),
+                    _ => show_palette_search_filter_row(
+                        ui,
+                        &mut tab.app_filter_text,
+                        "Search Apps / PID...",
+                        &mut tab.apps_audio_only,
+                        false,
+                        "Filter Apps",
+                        &[(false, "All"), (true, "Audio Processes Only")],
+                    ),
                 });
 
             let avail_for_scroll = (ui.available_height() - 8.0).max(40.0);
@@ -314,73 +327,76 @@ fn show_search_box_row(
         });
 }
 
-fn show_nodes_filter_row(ui: &mut Ui, tab: &mut WorkflowTabState) {
+fn show_palette_search_filter_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    query: &mut String,
+    hint: &str,
+    current: &mut T,
+    default_val: T,
+    tooltip_prefix: &str,
+    options: &[(T, &str)],
+) {
     ui.allocate_ui_with_layout(
         Vec2::new(ui.available_width(), 26.0),
         Layout::right_to_left(Align::Center),
         |ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let cat_active = tab.node_category_filter.is_some();
-        let cat_tip = match tab.node_category_filter {
-            None => "Filter Category: All",
-            Some(NodeCategory::Source) => "Filter Category: Source Node",
-            Some(NodeCategory::Processing) => "Filter Category: Processing Node",
-            Some(NodeCategory::Output) => "Filter Category: Output Nodes",
-        };
-        let filter_resp = studio_button(
-            ui,
-            ButtonStyle {
-                idle_bg: Color32::from_rgb(0x1C, 0x1B, 0x19),
-                hover_bg: BG_HOVER,
-                pressed_bg: BG_PRESSED,
-                idle_border: if cat_active { ACCENT_AMBER } else { BORDER_STRONG },
-                hover_border: BORDER_HOVER,
-                idle_fg: TEXT_SECONDARY,
-                hover_fg: TEXT_PRIMARY,
-                padding: Vec2::ZERO,
-                min_size: Vec2::splat(24.0),
-                corner: 6,
-                enabled: true,
-            },
-            ui_icon_image(UiIcon::FilterFunnel, 13.0),
-        )
-        .on_hover_text(cat_tip);
-
-        egui::Popup::from_toggle_button_response(&filter_resp)
-            .kind(egui::PopupKind::Menu)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .gap(4.0)
-            .width(172.0)
-            .frame(
-                Frame::NONE
-                    .fill(MENU_BG)
-                    .stroke(Stroke::new(1.0, MENU_BORDER))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(5)),
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let active = *current != default_val;
+            let current_label = options
+                .iter()
+                .find(|(opt, _)| *opt == *current)
+                .map_or("All", |(_, lbl)| *lbl);
+            let tip = format!("{tooltip_prefix}: {current_label}");
+            let filter_resp = studio_button(
+                ui,
+                ButtonStyle {
+                    idle_bg: Color32::from_rgb(0x1C, 0x1B, 0x19),
+                    hover_bg: BG_HOVER,
+                    pressed_bg: BG_PRESSED,
+                    idle_border: if active { ACCENT_AMBER } else { BORDER_STRONG },
+                    hover_border: BORDER_HOVER,
+                    idle_fg: TEXT_SECONDARY,
+                    hover_fg: TEXT_PRIMARY,
+                    padding: Vec2::ZERO,
+                    min_size: Vec2::splat(24.0),
+                    corner: 6,
+                    enabled: true,
+                },
+                ui_icon_image(UiIcon::FilterFunnel, 13.0),
             )
-            .show(|ui| {
-                ui.set_width(162.0);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                for (opt, label) in [
-                    (None, "All"),
-                    (Some(NodeCategory::Source), "Source Node"),
-                    (Some(NodeCategory::Processing), "Processing Node"),
-                    (Some(NodeCategory::Output), "Output Nodes"),
-                ] {
-                    if MenuItem::new(label)
-                        .checked(tab.node_category_filter == opt)
-                        .ui(ui)
-                        .clicked()
-                    {
-                        tab.node_category_filter = opt;
-                        ui.close();
-                    }
-                }
-            });
+            .on_hover_text(tip);
 
-        let search_w = ui.available_width();
-        show_search_box_row(ui, &mut tab.node_filter_text, "Search Nodes...", search_w);
-    });
+            egui::Popup::from_toggle_button_response(&filter_resp)
+                .kind(egui::PopupKind::Menu)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .gap(4.0)
+                .width(196.0)
+                .frame(
+                    Frame::NONE
+                        .fill(MENU_BG)
+                        .stroke(Stroke::new(1.0, MENU_BORDER))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(5)),
+                )
+                .show(|ui| {
+                    ui.set_width(186.0);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for &(opt, label) in options {
+                        if MenuItem::new(label)
+                            .checked(*current == opt)
+                            .ui(ui)
+                            .clicked()
+                        {
+                            *current = opt;
+                            ui.close();
+                        }
+                    }
+                });
+
+            let search_w = ui.available_width();
+            show_search_box_row(ui, query, hint, search_w);
+        },
+    );
 }
 
 fn show_nodes_tab(
@@ -459,7 +475,18 @@ fn show_devices_tab(
         return;
     }
     let needle = tab.device_filter_text.trim().to_ascii_lowercase();
+    let mut rendered_any = false;
     for dev in &tab.cached_devices {
+        let matches_cat = match tab.device_filter {
+            None => true,
+            Some(DeviceFilter::Input) => dev.flow == DataFlow::Capture,
+            Some(DeviceFilter::Output) => dev.flow == DataFlow::Render,
+            Some(DeviceFilter::Physical) => !dev.is_virtual,
+            Some(DeviceFilter::Virtual) => dev.is_virtual,
+        };
+        if !matches_cat {
+            continue;
+        }
         let node_type = match (dev.flow, dev.is_virtual) {
             (DataFlow::Capture, true) => NodeType::VirtualInput,
             (DataFlow::Capture, false) => NodeType::MicInput,
@@ -473,6 +500,7 @@ fn show_devices_tab(
         if !needle.is_empty() && !label.to_ascii_lowercase().contains(&needle) {
             continue;
         }
+        rendered_any = true;
         let tip = format!("{label}\nID: {}\nRate: {} Hz | {}ch", dev.id, dev.sample_rate, dev.channels);
         let payload = PaletteDragPayload {
             node_type,
@@ -491,6 +519,10 @@ fn show_devices_tab(
             action,
             active_drag,
         );
+    }
+    if !rendered_any {
+        ui.add_space(8.0);
+        ui.label(RichText::new("No matching devices").color(TEXT_MUTED));
     }
 }
 

@@ -77,6 +77,14 @@ pub enum ResizeCorner {
     E,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceFilter {
+    Input,
+    Output,
+    Physical,
+    Virtual,
+}
+
 #[derive(Clone, Debug)]
 pub struct PaletteDragPayload {
     pub node_type: NodeType,
@@ -129,6 +137,7 @@ pub struct WorkflowTabState {
     pub node_filter_text: String,
     pub node_category_filter: Option<NodeCategory>,
     pub device_filter_text: String,
+    pub device_filter: Option<DeviceFilter>,
     pub app_filter_text: String,
     pub apps_audio_only: bool,
     pub combo_filters: HashMap<String, String>,
@@ -176,6 +185,7 @@ impl WorkflowTabState {
             node_filter_text: String::new(),
             node_category_filter: None,
             device_filter_text: String::new(),
+            device_filter: None,
             app_filter_text: String::new(),
             apps_audio_only: false,
             combo_filters: HashMap::new(),
