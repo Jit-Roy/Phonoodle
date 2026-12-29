@@ -82,13 +82,26 @@ fn parity_titlebar_docks_and_all_palette_pages() {
     assert!(harness.state().ui_state.palette_visible);
     assert_eq!(harness.state().ui_state.palette_tab, 0);
 
-    // 6. Toggle Terminal open/closed via status strip
+    // 6. Toggle Terminal open/closed via Activity Bar
     harness.get_by_label("Terminal").click();
     harness.step();
     assert!(!harness.state().ui_state.terminal_visible);
     harness.get_by_label("Terminal").click();
     harness.step();
     assert!(harness.state().ui_state.terminal_visible);
+}
+
+#[test]
+fn view_menu_omits_terminal_and_palette_toggles() {
+    let mut harness = test_harness();
+    harness.step();
+    harness.get_by_label("View").click();
+    settle(&mut harness);
+    assert!(!has_label(&harness, "Meters, Status & Logs Terminal"));
+    assert!(!has_label(&harness, "Node Palette Sidebar"));
+    for item in ["Zoom In", "Zoom Out", "Reset View"] {
+        assert!(has_label(&harness, item), "missing View menu item: {item}");
+    }
 }
 
 #[test]

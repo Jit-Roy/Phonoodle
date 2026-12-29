@@ -3,7 +3,6 @@ use egui::{
     ScrollArea, Sense, Stroke, Ui, Vec2, ViewportCommand,
     scroll_area::ScrollBarVisibility,
 };
-use crate::core::UiStateCache;
 
 use crate::ui::icons::{APP_ICON_SVG, UiIcon, ui_icon_image};
 use crate::ui::state::WorkflowTabState;
@@ -31,7 +30,6 @@ pub enum TitlebarCommand {
     Copy,
     Paste,
     DeleteSelected,
-    TogglePalette,
     ToggleTerminal,
     ZoomIn,
     ZoomOut,
@@ -46,7 +44,6 @@ pub fn show_title_bar(
     ui: &mut Ui,
     tabs: &[WorkflowTabState],
     active_tab: usize,
-    ui_state: &mut UiStateCache,
     has_clipboard: bool,
 ) -> TitlebarCommand {
     let mut cmd = TitlebarCommand::None;
@@ -74,7 +71,7 @@ pub fn show_title_bar(
                 .on_hover_text("Phonoodle Studio");
             ui.add_space(6.0);
 
-            show_menus(ui, &tabs[active_tab], ui_state, has_clipboard, &mut cmd);
+            show_menus(ui, &tabs[active_tab], has_clipboard, &mut cmd);
             drag_start_x = ui.cursor().left();
         });
     });
@@ -154,7 +151,6 @@ pub fn show_workflow_tab_bar(
 fn show_menus(
     ui: &mut Ui,
     tab: &WorkflowTabState,
-    ui_state: &UiStateCache,
     has_clipboard: bool,
     cmd: &mut TitlebarCommand,
 ) {
@@ -176,14 +172,13 @@ fn show_menus(
         w.open.bg_fill = BG_SURFACE_CARD;
         w.open.weak_bg_fill = BG_SURFACE_CARD;
         w.open.bg_stroke = Stroke::NONE;
-        show_menus_inner(ui, tab, ui_state, has_clipboard, cmd);
+        show_menus_inner(ui, tab, has_clipboard, cmd);
     });
 }
 
 fn show_menus_inner(
     ui: &mut Ui,
     tab: &WorkflowTabState,
-    ui_state: &UiStateCache,
     has_clipboard: bool,
     cmd: &mut TitlebarCommand,
 ) {
@@ -309,26 +304,8 @@ fn show_menus_inner(
     });
 
     ui.menu_button(RichText::new("View").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(292.0);
+        ui.set_width(220.0);
         ui.spacing_mut().item_spacing.y = 2.0;
-        if MenuItem::new("Meters, Status & Logs Terminal")
-            .checked(ui_state.terminal_visible)
-            .shortcut("Ctrl+`")
-            .ui(ui)
-            .clicked()
-        {
-            *cmd = TitlebarCommand::ToggleTerminal;
-            ui.close();
-        }
-        if MenuItem::new("Node Palette Sidebar")
-            .checked(ui_state.palette_visible)
-            .ui(ui)
-            .clicked()
-        {
-            *cmd = TitlebarCommand::TogglePalette;
-            ui.close();
-        }
-        studio_menu_separator(ui);
         if MenuItem::new("Zoom In")
             .icon(UiIcon::ZoomIn)
             .shortcut("Ctrl+=")

@@ -289,10 +289,6 @@ impl PhonoodleApp {
                 self.current_tab_mut().delete_selected();
                 self.mark_cache_dirty();
             }
-            TitlebarCommand::TogglePalette => {
-                self.ui_state.palette_visible = !self.ui_state.palette_visible;
-                self.mark_cache_dirty();
-            }
             TitlebarCommand::ToggleTerminal => {
                 self.ui_state.terminal_visible = !self.ui_state.terminal_visible;
                 self.mark_cache_dirty();
@@ -994,7 +990,6 @@ impl PhonoodleApp {
                     ui,
                     &self.tabs,
                     self.active_tab,
-                    &mut self.ui_state,
                     self.clipboard.is_some(),
                 );
                 if cmd != TitlebarCommand::None {
