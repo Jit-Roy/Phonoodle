@@ -269,38 +269,39 @@ fn show_floating_canvas_bar(ui: &mut Ui, canvas_rect: Rect, tab: &mut WorkflowTa
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.horizontal(|ui| {
-                        let float_btn = |ui: &mut Ui, label: &str, min_w: f32, tip: &str| {
-                            studio_button(
-                                ui,
-                                ButtonStyle {
-                                    idle_bg: Color32::TRANSPARENT,
-                                    hover_bg: BG_HOVER,
-                                    pressed_bg: BG_PRESSED,
-                                    idle_border: Color32::TRANSPARENT,
-                                    hover_border: Color32::TRANSPARENT,
-                                    idle_fg: TEXT_SECONDARY,
-                                    hover_fg: TEXT_PRIMARY,
-                                    padding: Vec2::new(7.0, 4.0),
-                                    min_size: Vec2::new(min_w, 22.0),
-                                    corner: 5,
-                                    enabled: true,
-                                },
-                                RichText::new(label).size(11.0),
-                            )
-                            .on_hover_text(tip)
-                        };
-                        if float_btn(ui, "Fit", 30.0, "Fit / Reset View").clicked() {
+                        let float_btn =
+                            |ui: &mut Ui, label: &str, min_w: f32, pad_x: f32, tip: &str| {
+                                studio_button(
+                                    ui,
+                                    ButtonStyle {
+                                        idle_bg: Color32::TRANSPARENT,
+                                        hover_bg: BG_HOVER,
+                                        pressed_bg: BG_PRESSED,
+                                        idle_border: Color32::TRANSPARENT,
+                                        hover_border: Color32::TRANSPARENT,
+                                        idle_fg: TEXT_SECONDARY,
+                                        hover_fg: TEXT_PRIMARY,
+                                        padding: Vec2::new(pad_x, 0.0),
+                                        min_size: Vec2::new(min_w, 26.0),
+                                        corner: 5,
+                                        enabled: true,
+                                    },
+                                    RichText::new(label).size(11.0),
+                                )
+                                .on_hover_text(tip)
+                            };
+                        if float_btn(ui, "Fit", 30.0, 7.0, "Fit / Reset View").clicked() {
                             tab.zoom_fit();
                         }
-                        if float_btn(ui, "−", 24.0, "Zoom Out").clicked() {
+                        if float_btn(ui, "−", 26.0, 0.0, "Zoom Out").clicked() {
                             tab.zoom_by(1.0 / 1.15);
                         }
                         let pct = (tab.view.zoom * 100.0).round() as u32;
                         let pct_lbl = format!("{pct}%");
-                        if float_btn(ui, &pct_lbl, 46.0, "Reset Zoom (100%)").clicked() {
+                        if float_btn(ui, &pct_lbl, 46.0, 7.0, "Reset Zoom (100%)").clicked() {
                             tab.reset_zoom();
                         }
-                        if float_btn(ui, "+", 24.0, "Zoom In").clicked() {
+                        if float_btn(ui, "+", 26.0, 0.0, "Zoom In").clicked() {
                             tab.zoom_by(1.15);
                         }
                     });

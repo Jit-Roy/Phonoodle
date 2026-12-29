@@ -140,6 +140,25 @@ fn top_right_canvas_icon_actions_show_hover_labels() {
         "expected Engine status text on bottom-right ({status_lbl:?}) aligned near zoom '+' right ({:.1})",
         zoom_plus.max.x
     );
+    assert_eq!(phonoodle::ui::theme::BG_STATUS_BAR, phonoodle::ui::theme::BG_CANVAS);
+
+    // Notifications render ONLY inside the bottom-right status text panel (no floating canvas toast)
+    harness
+        .get_by_label("Refresh Devices & Processes (F5)")
+        .click();
+    settle(&mut harness);
+    let notif_rect = harness
+        .get_by_label("Refreshed Windows audio devices & applications")
+        .rect();
+    let sbar_rect = harness.state().last_statusbar_rect;
+    assert!(
+        notif_rect.min.y >= sbar_rect.min.y - 1.0 && notif_rect.min.x >= sbar_rect.min.x,
+        "expected notification inside bottom-right status panel ({sbar_rect:?}), got {notif_rect:?}"
+    );
+    assert_eq!(
+        count_label(&harness, "Refreshed Windows audio devices & applications"),
+        1
+    );
 
     // Filter Category popup opens with "All", "Source Node", "Processing Node", "Output Nodes"
     harness.get_by_label("Filter Category: All").click();
@@ -161,13 +180,14 @@ fn vscode_dock_geometry_and_toggle_bounds() {
     harness.step();
 
     // VS Code dock layout:
-    // - Activity Bar on far left (x=0..52), full height to status bar
-    // - Sidebar Palette immediately right of Activity Bar, full height to status bar
-    // - Workflow Tab Bar & Bottom Terminal sit to the right of Sidebar Palette
+    // - Activity Bar on far left (x=0..52), full height to window bottom
+    // - Sidebar Palette immediately right of Activity Bar, full height to window bottom
+    // - Workflow Tab Bar, Status Bar, & Bottom Terminal sit ONLY to the right of Sidebar Palette
     let act_rect = harness.state().last_activity_rect;
     let pal_rect = harness.state().last_palette_rect;
     let tab_rect = harness.state().last_tabbar_rect;
     let term_rect = harness.state().last_terminal_rect;
+    let status_rect = harness.state().last_statusbar_rect;
     assert!(act_rect.min.x <= 1.0 && (act_rect.width() - 52.0).abs() <= 2.0);
     assert!(
         pal_rect.min.x >= act_rect.max.x - 1.0,
@@ -180,16 +200,24 @@ fn vscode_dock_geometry_and_toggle_bounds() {
         "expected Workflow Tab Bar below titlebar and right of Palette: {tab_rect:?}"
     );
     assert!(
+        status_rect.min.x >= pal_rect.max.x - 1.0,
+        "expected Status Bar left ({:.1}) to start right of Palette ({:.1})",
+        status_rect.min.x,
+        pal_rect.max.x
+    );
+    assert!(
         term_rect.min.x >= pal_rect.max.x - 1.0,
         "expected Terminal left ({:.1}) to sit to the right of Palette ({:.1})",
         term_rect.min.x,
         pal_rect.max.x
     );
     assert!(
-        (pal_rect.max.y - term_rect.max.y).abs() <= 1.0,
-        "expected Palette bottom ({:.1}) and Terminal bottom ({:.1}) to both align with status bar",
+        act_rect.max.y >= 818.0 && pal_rect.max.y >= 818.0 && term_rect.max.y <= status_rect.min.y + 1.0,
+        "expected Activity Bar ({:.1}) & Palette ({:.1}) full-height to window bottom, and Terminal ({:.1}) above Status Bar ({:.1})",
+        act_rect.max.y,
         pal_rect.max.y,
-        term_rect.max.y
+        term_rect.max.y,
+        status_rect.min.y
     );
 
     harness.get_by_label("Terminal").click();
@@ -255,10 +283,38 @@ fn vscode_dock_geometry_and_toggle_bounds() {
     );
     let untitled_tab = harness.get_by_label("Untitled Workflow").rect();
     assert!(
-        untitled_tab.width() <= 142.0,
+        untitled_tab.width() <= 146.0,
         "expected compact Untitled Workflow tab with tight close button, got width {:.1}",
         untitled_tab.width()
     );
+    let tab_close_rect = harness.get_by_label("Close Untitled Workflow").rect();
+    let palette_close_rect = harness.get_by_label("Close Node Palette Sidebar").rect();
+    let term_close_rect = harness.get_by_label("Close Terminal").rect();
+    let tab_plus_rect = harness
+        .query_all_by_label("+")
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("tabbar plus")
+        .rect();
+    let zoom_plus_rect = harness
+        .query_all_by_label("+")
+        .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("zoom plus")
+        .rect();
+    let zoom_minus_rect = harness.get_by_label("−").rect();
+    for (name, r) in [
+        ("Close Untitled Workflow", tab_close_rect),
+        ("Close Node Palette Sidebar", palette_close_rect),
+        ("Close Terminal", term_close_rect),
+        ("Tabbar +", tab_plus_rect),
+        ("Zoom +", zoom_plus_rect),
+        ("Zoom −", zoom_minus_rect),
+    ] {
+        assert!(
+            (r.width() - 26.0).abs() <= 0.5 && (r.height() - 26.0).abs() <= 0.5,
+            "expected {name} hover box to be 26x26, got {:?}",
+            r.size()
+        );
+    }
 
     // VS Code hover overlay scrollbar: floating, zero layout allocation, hidden when dormant
     let scroll_style = harness.ctx.style_of(egui::Theme::Dark).spacing.scroll;
@@ -374,17 +430,11 @@ fn parity_node_cards_and_all_bottom_terminal_pages() {
         assert!(has_label(&harness, col), "missing Connections label: {col}");
     }
 
-    // Terminal Page 3: Engine & Devices
-    harness.get_by_label("Engine & Devices").click();
-    harness.step();
-    for col in ["Device Name", "Direction", "Rate", "Kind"] {
-        assert!(has_label(&harness, col), "missing Engine & Devices col: {col}");
-    }
-
-    // Terminal Page 4: Logs (no Clear button in Terminal Logs tab)
+    // Terminal Page 3: Logs (Engine & Devices removed from Terminal; no Clear button in Logs)
+    assert!(!has_label(&harness, "Engine & Devices"));
     harness.get_by_label("Logs").click();
     harness.step();
-    assert_eq!(harness.state().ui_state.terminal_tab, 3);
+    assert_eq!(harness.state().ui_state.terminal_tab, 2);
     assert!(!has_label(&harness, "Clear"));
 
     // Undo connection check
@@ -398,18 +448,46 @@ fn terminal_engine_devices_and_logs_omit_summary_headers() {
     let mut harness = test_harness();
     harness.step();
 
-    harness.get_by_label("Engine & Devices").click();
-    harness.step();
-    for col in ["Device Name", "Direction", "Rate", "Kind"] {
-        assert!(has_label(&harness, col), "missing Engine & Devices col: {col}");
+    // Empty Meters omits column headers & centers empty message inside terminal body
+    let term_rect = harness.state().last_terminal_rect;
+    let body_center_x = term_rect.center().x;
+    let body_center_y = (term_rect.min.y + 32.0 + term_rect.max.y) * 0.5;
+    for col in ["Node", "Left Peak", "Right Peak", "XRUNs"] {
+        assert!(!has_label(&harness, col), "unexpected empty Meters column: {col}");
     }
+    let no_nodes = harness.get_by_label("No nodes in workflow").rect();
+    assert!(
+        (no_nodes.center().x - body_center_x).abs() <= 16.0
+            && (no_nodes.center().y - body_center_y).abs() <= 16.0,
+        "expected 'No nodes in workflow' centered in terminal body ({no_nodes:?})"
+    );
+
+    // Empty Active Connections omits column headers & centers empty message
+    harness.get_by_label("Active Connections").click();
+    harness.step();
+    for col in ["Source Node", "Out Port", "Dest Node", "In Port"] {
+        assert!(!has_label(&harness, col), "unexpected empty Connections column: {col}");
+    }
+    let no_conns = harness.get_by_label("No active wires connected").rect();
+    assert!(
+        (no_conns.center().x - body_center_x).abs() <= 16.0
+            && (no_conns.center().y - body_center_y).abs() <= 16.0,
+        "expected 'No active wires connected' centered in terminal body ({no_conns:?})"
+    );
+
+    assert!(!has_label(&harness, "Engine & Devices"));
     assert!(!has_label(&harness, "Virtual Endpoints"));
 
     harness.get_by_label("Logs").click();
     harness.step();
-    assert_eq!(harness.state().ui_state.terminal_tab, 3);
+    assert_eq!(harness.state().ui_state.terminal_tab, 2);
     assert!(!has_label(&harness, "Engine & Session Logs"));
-    assert!(has_label(&harness, "No engine logs yet"));
+    let no_logs = harness.get_by_label("No engine logs yet").rect();
+    assert!(
+        (no_logs.center().x - body_center_x).abs() <= 16.0
+            && (no_logs.center().y - body_center_y).abs() <= 16.0,
+        "expected 'No engine logs yet' centered in terminal body ({no_logs:?})"
+    );
     assert!(!has_label(&harness, "Clear"));
 }
 

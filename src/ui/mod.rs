@@ -29,7 +29,7 @@ use crate::ui::state::{
 };
 use crate::ui::theme::{
     ACCENT_AMBER, ACCENT_AMBER_HOVER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED,
-    BG_SURFACE, BG_SURFACE_CARD, BG_SURFACE_HEADER, BG_WINDOW, BORDER_HOVER, BORDER_STRONG,
+    BG_SURFACE_CARD, BG_SURFACE_HEADER, BG_WINDOW, BORDER_HOVER, BORDER_STRONG,
     BORDER_SUBTLE, ButtonStyle, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MENU_BG, MENU_BORDER,
     TEXT_INPUT, TEXT_PRIMARY, TEXT_SECONDARY, apply_studio_theme, studio_button,
 };
@@ -56,6 +56,7 @@ pub struct PhonoodleApp {
     pub last_palette_rect: egui::Rect,
     pub last_tabbar_rect: egui::Rect,
     pub last_terminal_rect: egui::Rect,
+    pub last_statusbar_rect: egui::Rect,
     pub last_cursor_icon: egui::CursorIcon,
 }
 
@@ -114,6 +115,7 @@ impl PhonoodleApp {
             last_palette_rect: egui::Rect::NOTHING,
             last_tabbar_rect: egui::Rect::NOTHING,
             last_terminal_rect: egui::Rect::NOTHING,
+            last_statusbar_rect: egui::Rect::NOTHING,
             last_cursor_icon: egui::CursorIcon::Default,
         }
     }
@@ -564,7 +566,7 @@ impl PhonoodleApp {
                                                     idle_fg: TEXT_SECONDARY,
                                                     hover_fg: CLOSE_BTN_HOVER_FG,
                                                     padding: Vec2::ZERO,
-                                                    min_size: Vec2::splat(24.0),
+                                                    min_size: Vec2::splat(26.0),
                                                     corner: 5,
                                                     enabled: true,
                                                 },
@@ -1000,7 +1002,25 @@ impl PhonoodleApp {
                 }
             });
 
-        Panel::bottom("phonoodle_status_bar")
+        self.startup_frames = self.startup_frames.saturating_add(1);
+        let can_sync_dock_sizes = self.startup_frames >= 6
+            && !ctx.input(|i| i.viewport().minimized.unwrap_or(false))
+            && !(self.ui_state.window_maximized && ctx.content_rect().height() < 640.0);
+
+        self.render_left_docks(ui);
+
+        if let Some(msg) = self.tabs[self.active_tab].status_notice.take() {
+            self.set_toast(msg);
+        }
+        if self
+            .status_toast
+            .as_ref()
+            .is_some_and(|(_, t0)| t0.elapsed() >= Duration::from_secs(3))
+        {
+            self.status_toast = None;
+        }
+
+        let status_resp = Panel::bottom("phonoodle_status_bar")
             .exact_size(26.0)
             .resizable(false)
             .show_separator_line(false)
@@ -1015,7 +1035,7 @@ impl PhonoodleApp {
                 let transient = self
                     .status_toast
                     .as_ref()
-                    .filter(|(_, t0)| t0.elapsed() < Duration::from_secs(2))
+                    .filter(|(_, t0)| t0.elapsed() < Duration::from_secs(3))
                     .map(|(m, _)| m.as_str());
                 show_status_bar(
                     ui,
@@ -1024,13 +1044,7 @@ impl PhonoodleApp {
                     transient,
                 );
             });
-
-        self.startup_frames = self.startup_frames.saturating_add(1);
-        let can_sync_dock_sizes = self.startup_frames >= 6
-            && !ctx.input(|i| i.viewport().minimized.unwrap_or(false))
-            && !(self.ui_state.window_maximized && ctx.content_rect().height() < 640.0);
-
-        self.render_left_docks(ui);
+        self.last_statusbar_rect = status_resp.response.rect;
 
         let tabbar_resp = Panel::top("phonoodle_workflow_tabs")
             .exact_size(36.0)
@@ -1074,31 +1088,9 @@ impl PhonoodleApp {
             self.execute_command(&ctx, TitlebarCommand::ToggleEngine);
         }
 
-        if let Some((msg, t0)) = &self.status_toast {
-            if t0.elapsed() < Duration::from_secs(3) {
-                egui::Area::new(ui.make_persistent_id("phonoodle_toast"))
-                    .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -38.0))
-                    .show(&ctx, |ui| {
-                        Frame::NONE
-                            .fill(BG_SURFACE)
-                            .stroke(egui::Stroke::new(1.0, BORDER_SUBTLE))
-                            .corner_radius(6)
-                            .inner_margin(Margin::symmetric(10, 6))
-                            .show(ui, |ui| {
-                                ui.label(egui::RichText::new(msg).color(TEXT_SECONDARY));
-                            });
-                    });
-            } else {
-                self.status_toast = None;
-            }
-        }
-
         self.handle_close_guard_ui(&ctx);
         self.handle_missing_devices_modal(&ctx);
 
-        if let Some(msg) = self.tabs[self.active_tab].status_notice.take() {
-            self.set_toast(msg);
-        }
         if let Some(msg) = self.tabs[self.active_tab].missing_devices_notice.take() {
             self.missing_devices_modal = Some(msg);
         }

@@ -397,7 +397,7 @@ fn workflow_tab_width(ui: &Ui, tab: &WorkflowTabState) -> f32 {
         .size()
         .x;
     let dot_pad = if tab.stats.running { 12.0 } else { 0.0 };
-    (12.0 + dot_pad + text_w.ceil() + 29.0).clamp(96.0, 220.0)
+    (12.0 + dot_pad + text_w.ceil() + 33.0).clamp(100.0, 224.0)
 }
 
 fn show_workflow_tabs(
@@ -501,11 +501,12 @@ fn show_workflow_tabs(
                             tab_rects.push((idx, tab_rect));
 
                             let close_rect = Rect::from_center_size(
-                                Pos2::new(tab_rect.right() - 12.0, tab_rect.center().y),
-                                Vec2::splat(16.0),
+                                Pos2::new(tab_rect.right() - 16.0, tab_rect.center().y),
+                                Vec2::splat(26.0),
                             );
                             let close_resp = ui
                                 .interact(close_rect, ui.make_persistent_id(("tab_close", idx)), Sense::click())
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text("Close Workflow Tab");
 
                             let tab_hovered = tab_resp.hovered() || close_resp.hovered();
@@ -542,7 +543,7 @@ fn show_workflow_tabs(
 
                             let label_clip = Rect::from_min_max(
                                 Pos2::new(text_left, tab_rect.top()),
-                                Pos2::new(close_rect.left() - 4.0, tab_rect.bottom()),
+                                Pos2::new(close_rect.left() - 2.0, tab_rect.bottom()),
                             );
                             let text_col = if is_active { TEXT_PRIMARY } else { TEXT_MUTED };
                             let (galley, _) = layout_elided_line(
@@ -567,7 +568,7 @@ fn show_workflow_tabs(
 
                             if close_resp.hovered() {
                                 ui.painter()
-                                    .rect_filled(close_rect, CornerRadius::same(4), CLOSE_BTN_HOVER_BG);
+                                    .rect_filled(close_rect, CornerRadius::same(5), CLOSE_BTN_HOVER_BG);
                             }
                             ui.painter().text(
                                 close_rect.center(),
@@ -625,7 +626,7 @@ fn show_workflow_tabs(
         ui,
         ButtonStyle {
             idle_bg: Color32::TRANSPARENT,
-            hover_bg: BG_SURFACE_CARD,
+            hover_bg: BG_HOVER,
             pressed_bg: BG_HOVER,
             idle_border: Color32::TRANSPARENT,
             hover_border: Color32::TRANSPARENT,

@@ -27,9 +27,8 @@ pub struct PanelAction {
     pub close_terminal: bool,
 }
 
-/// Renders the far-left VS Code Activity Bar (`Nodes`, `Devices`, `Apps` + bottom gear).
-pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) -> PanelAction {
-    let mut action = PanelAction::default();
+/// Renders the far-left VS Code Activity Bar (`Nodes`, `Devices`, `Apps` + bottom Terminal toggle).
+pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
     let bar_rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(bar_rect, 0.0, BG_ACTIVITY_BAR);
     ui.painter().line_segment(
@@ -60,15 +59,6 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) -> PanelActio
                     rect.shrink2(Vec2::new(4.0, 2.0)),
                     CornerRadius::same(6),
                     Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 8),
-                );
-            }
-            if selected {
-                ui.painter().line_segment(
-                    [
-                        Pos2::new(rect.left() + 1.0, rect.top() + 8.0),
-                        Pos2::new(rect.left() + 1.0, rect.bottom() - 8.0),
-                    ],
-                    Stroke::new(2.0, ACCENT_AMBER),
                 );
             }
 
@@ -117,14 +107,15 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) -> PanelActio
         let (term_rect, term_resp) =
             ui.allocate_exact_size(Vec2::new(tile_w, term_h), Sense::click());
         let term_hov = term_resp.hovered();
-        let term_tint = if term_hov {
+        let term_active = ui_state.terminal_visible;
+        let term_tint = if term_active {
+            ACCENT_AMBER
+        } else if term_hov {
             TEXT_PRIMARY
-        } else if ui_state.terminal_visible {
-            Color32::from_rgb(0xD8, 0xD2, 0xC9)
         } else {
-            Color32::from_rgb(0x8E, 0x88, 0x80)
+            Color32::from_rgb(0x9A, 0x94, 0x8D)
         };
-        if term_hov {
+        if term_hov && !term_active {
             ui.painter().rect_filled(
                 term_rect.shrink2(Vec2::new(6.0, 4.0)),
                 CornerRadius::same(6),
@@ -145,8 +136,6 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) -> PanelActio
             ui_state.terminal_visible = !ui_state.terminal_visible;
         }
     });
-
-    action
 }
 
 /// Renders the left collapsible sidebar matching the active Activity Bar item (`Nodes`, `Devices`, `Apps`).
@@ -168,9 +157,9 @@ pub fn show_palette_panel(
             Frame::NONE
                 .inner_margin(Margin {
                     left: 12,
-                    right: 8,
-                    top: 8,
-                    bottom: 6,
+                    right: 7,
+                    top: 7,
+                    bottom: 5,
                 })
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -192,8 +181,8 @@ pub fn show_palette_panel(
                                     idle_fg: TEXT_MUTED,
                                     hover_fg: CLOSE_BTN_HOVER_FG,
                                     padding: Vec2::ZERO,
-                                    min_size: Vec2::splat(24.0),
-                                    corner: 4,
+                                    min_size: Vec2::splat(26.0),
+                                    corner: 5,
                                     enabled: true,
                                 },
                                 RichText::new("×").size(14.0),
@@ -682,13 +671,14 @@ fn render_palette_item(
     }
 }
 
-/// Renders the full-width bottom collapsible Meters / Connections / Engine & Devices / Logs dock.
+/// Renders the full-width bottom collapsible Meters / Active Connections / Logs terminal dock.
 pub fn show_terminal_panel(
     ui: &mut Ui,
     tab: &WorkflowTabState,
     ui_state: &mut UiStateCache,
 ) -> PanelAction {
     let mut action = PanelAction::default();
+    ui_state.terminal_tab = ui_state.terminal_tab.min(2);
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let header_w = ui.available_width();
@@ -715,7 +705,6 @@ pub fn show_terminal_panel(
         let titles = [
             "Meters",
             "Active Connections",
-            "Engine & Devices",
             "Logs",
         ];
         let tab_w = tabs_w / titles.len() as f32;
@@ -767,15 +756,19 @@ pub fn show_terminal_panel(
         }
 
         let close_rect = Rect::from_min_size(
-            Pos2::new(header_rect.right() - 28.0, header_rect.top() + 5.0),
-            Vec2::splat(22.0),
+            Pos2::new(header_rect.right() - 30.0, header_rect.top() + 3.0),
+            Vec2::splat(26.0),
         );
         let close_resp = ui
             .interact(close_rect, ui.make_persistent_id("term_close"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text("Close Terminal (Ctrl+`)");
+        close_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, "Close Terminal")
+        });
         if close_resp.hovered() {
             ui.painter()
-                .rect_filled(close_rect, CornerRadius::same(4), CLOSE_BTN_HOVER_BG);
+                .rect_filled(close_rect, CornerRadius::same(5), CLOSE_BTN_HOVER_BG);
         }
         ui.painter().text(
             close_rect.center(),
@@ -807,7 +800,6 @@ pub fn show_terminal_panel(
                         .show(ui, |ui| match ui_state.terminal_tab {
                             0 => show_meters_tab(ui, tab),
                             1 => show_connections_tab(ui, tab, &mut action),
-                            2 => show_devices_stats_tab(ui, tab),
                             _ => show_logs_tab(ui, tab),
                         });
                 });
@@ -816,7 +808,25 @@ pub fn show_terminal_panel(
     action
 }
 
+fn show_terminal_empty_state(ui: &mut Ui, message: &str) {
+    let size = ui.available_size().max(Vec2::new(120.0, 40.0));
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.centered_and_justified(|ui| {
+            ui.add(
+                egui::Label::new(RichText::new(message).size(12.0).color(TEXT_MUTED))
+                    .selectable(false),
+            );
+        });
+    });
+}
+
 fn show_meters_tab(ui: &mut Ui, tab: &WorkflowTabState) {
+    if tab.project.nodes.is_empty() {
+        show_terminal_empty_state(ui, "No nodes in workflow");
+        return;
+    }
+
     let total_w = ui.available_width().max(400.0);
     let col_w = total_w / 4.0;
     let bar_w = (col_w - 56.0).clamp(40.0, 420.0);
@@ -836,12 +846,6 @@ fn show_meters_tab(ui: &mut Ui, tab: &WorkflowTabState) {
             Vec2::new((col_w - 12.0).max(40.0), 26.0),
         );
         paint_cell_label(ui, cell, title, 11.5, TEXT_SECONDARY);
-    }
-
-    if tab.project.nodes.is_empty() {
-        ui.add_space(8.0);
-        ui.label(RichText::new("No nodes in workflow").color(TEXT_MUTED));
-        return;
     }
 
     for node in tab.project.nodes.values() {
@@ -923,6 +927,11 @@ fn paint_stretched_peak_bar(ui: &Ui, x0: f32, cy: f32, bar_w: f32, level: f32) {
 }
 
 fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelAction) {
+    if tab.project.connections.is_empty() {
+        show_terminal_empty_state(ui, "No active wires connected");
+        return;
+    }
+
     let total_w = ui.available_width().max(400.0);
     let col_w = (total_w - 112.0) / 4.0;
     let (hdr_rect, _) = ui.allocate_exact_size(Vec2::new(total_w, 26.0), Sense::hover());
@@ -939,12 +948,6 @@ fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelA
             Vec2::new((col_w - 12.0).max(40.0), 26.0),
         );
         paint_cell_label(ui, cell, title, 11.5, TEXT_SECONDARY);
-    }
-
-    if tab.project.connections.is_empty() {
-        ui.add_space(8.0);
-        ui.label(RichText::new("No active wires connected").color(TEXT_MUTED));
-        return;
     }
 
     for conn in &tab.project.connections {
@@ -1016,55 +1019,9 @@ fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelA
     }
 }
 
-fn show_devices_stats_tab(ui: &mut Ui, tab: &WorkflowTabState) {
-    let total_w = ui.available_width().max(400.0);
-    let col_w = total_w / 4.0;
-    let (hdr_rect, _) = ui.allocate_exact_size(Vec2::new(total_w, 26.0), Sense::hover());
-    ui.painter().line_segment(
-        [
-            Pos2::new(hdr_rect.left(), hdr_rect.bottom()),
-            Pos2::new(hdr_rect.right(), hdr_rect.bottom()),
-        ],
-        Stroke::new(1.0, BORDER_SUBTLE),
-    );
-    for (i, title) in ["Device Name", "Direction", "Rate", "Kind"].iter().enumerate() {
-        let cell = Rect::from_min_size(
-            Pos2::new(hdr_rect.left() + i as f32 * col_w + 8.0, hdr_rect.top()),
-            Vec2::new((col_w - 12.0).max(40.0), 26.0),
-        );
-        paint_cell_label(ui, cell, title, 11.5, TEXT_SECONDARY);
-    }
-
-    for dev in &tab.cached_devices {
-        let dir = if dev.flow == DataFlow::Capture {
-            "Capture"
-        } else {
-            "Render"
-        };
-        let kind = if dev.is_virtual { "Virtual" } else { "Physical" };
-        let rate = format!("{} Hz / {}ch", dev.sample_rate, dev.channels);
-        let (row_rect, _) = ui.allocate_exact_size(Vec2::new(total_w, 26.0), Sense::hover());
-        ui.painter().line_segment(
-            [
-                Pos2::new(row_rect.left(), row_rect.bottom()),
-                Pos2::new(row_rect.right(), row_rect.bottom()),
-            ],
-            Stroke::new(1.0, BG_SURFACE),
-        );
-        for (i, txt) in [dev.name.as_str(), dir, rate.as_str(), kind].iter().enumerate() {
-            let cell = Rect::from_min_size(
-                Pos2::new(row_rect.left() + i as f32 * col_w + 8.0, row_rect.top()),
-                Vec2::new((col_w - 12.0).max(40.0), 26.0),
-            );
-            let fg = if i == 0 { TEXT_INPUT } else { TEXT_SECONDARY };
-            paint_cell_label(ui, cell, txt, 12.0, fg);
-        }
-    }
-}
-
 fn show_logs_tab(ui: &mut Ui, tab: &WorkflowTabState) {
     if tab.logs.is_empty() {
-        ui.label(RichText::new("No engine logs yet").color(TEXT_MUTED));
+        show_terminal_empty_state(ui, "No engine logs yet");
         return;
     }
     let start = tab.logs.len().saturating_sub(400);
@@ -1107,16 +1064,15 @@ pub fn show_status_bar(
 
     Frame::NONE
         .fill(BG_STATUS_BAR)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
         .inner_margin(Margin::symmetric(10, 3))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                if let Some(msg) = transient_status {
-                    ui.label(RichText::new(msg).size(11.0).color(TEXT_SECONDARY));
-                }
-
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(status_text).size(11.0).color(TEXT_MUTED));
+                    if let Some(msg) = transient_status {
+                        ui.label(RichText::new(msg).size(11.0).color(TEXT_SECONDARY));
+                    } else {
+                        ui.label(RichText::new(status_text).size(11.0).color(TEXT_MUTED));
+                    }
                 });
             });
         });
