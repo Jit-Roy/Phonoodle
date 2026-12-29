@@ -857,7 +857,11 @@ impl PhonoodleApp {
     }
 
     fn render_left_docks(&mut self, ui: &mut egui::Ui) {
-        let before_pal_act = (self.ui_state.palette_visible, self.ui_state.palette_tab);
+        let before_dock = (
+            self.ui_state.palette_visible,
+            self.ui_state.palette_tab,
+            self.ui_state.terminal_visible,
+        );
         let act_resp = Panel::left("phonoodle_activity_bar")
             .exact_size(52.0)
             .resizable(false)
@@ -865,16 +869,13 @@ impl PhonoodleApp {
             .frame(Frame::NONE.fill(BG_ACTIVITY_BAR).inner_margin(Margin::ZERO))
             .show(ui, |ui| show_activity_bar(ui, &mut self.ui_state));
         self.last_activity_rect = act_resp.response.rect;
-        if before_pal_act != (self.ui_state.palette_visible, self.ui_state.palette_tab) {
-            self.mark_cache_dirty();
-        }
-        if act_resp.inner.open_engine_devices {
-            if self.ui_state.terminal_visible && self.ui_state.terminal_tab == 2 {
-                self.ui_state.terminal_visible = false;
-            } else {
-                self.ui_state.terminal_tab = 2;
-                self.ui_state.terminal_visible = true;
-            }
+        if before_dock
+            != (
+                self.ui_state.palette_visible,
+                self.ui_state.palette_tab,
+                self.ui_state.terminal_visible,
+            )
+        {
             self.mark_cache_dirty();
         }
 
@@ -1005,8 +1006,6 @@ impl PhonoodleApp {
             .show_separator_line(false)
             .frame(Frame::NONE.inner_margin(Margin::ZERO))
             .show(ui, |ui| {
-                let before_pal = self.ui_state.palette_visible;
-                let before_term = self.ui_state.terminal_visible;
                 let bg_running = self
                     .tabs
                     .iter()
@@ -1022,14 +1021,8 @@ impl PhonoodleApp {
                     ui,
                     &self.tabs[self.active_tab],
                     bg_running,
-                    &mut self.ui_state,
                     transient,
                 );
-                if before_pal != self.ui_state.palette_visible
-                    || before_term != self.ui_state.terminal_visible
-                {
-                    self.mark_cache_dirty();
-                }
             });
 
         self.startup_frames = self.startup_frames.saturating_add(1);

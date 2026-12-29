@@ -126,18 +126,19 @@ fn top_right_canvas_icon_actions_show_hover_labels() {
         harness.step();
     }
 
-    // Floating zoom '+' right edge aligns above Status Bar 'Terminal' right edge
+    // Floating zoom '+' right edge aligns above bottom-right Status Bar text
     let zoom_plus = harness
         .query_all_by_label("+")
         .max_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
         .expect("zoom plus")
         .rect();
-    let term_btn = harness.get_by_label("Terminal").rect();
+    let status_lbl = harness
+        .get_by_label("Engine Stopped  •  48000 Hz  •  0 nodes  •  Blocks: 0")
+        .rect();
     assert!(
-        (zoom_plus.max.x - term_btn.max.x).abs() <= 8.0,
-        "expected zoom '+' right ({:.1}) aligned near Terminal right ({:.1})",
-        zoom_plus.max.x,
-        term_btn.max.x
+        status_lbl.min.x > 900.0 && (zoom_plus.max.x - status_lbl.max.x).abs() <= 8.0,
+        "expected Engine status text on bottom-right ({status_lbl:?}) aligned near zoom '+' right ({:.1})",
+        zoom_plus.max.x
     );
 
     // Filter Category popup opens with "All", "Source Node", "Processing Node", "Output Nodes"

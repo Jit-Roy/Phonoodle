@@ -25,7 +25,6 @@ pub struct PanelAction {
     pub disconnect: Option<(u64, usize, u64, usize)>,
     pub close_palette: bool,
     pub close_terminal: bool,
-    pub open_engine_devices: bool,
 }
 
 /// Renders the far-left VS Code Activity Bar (`Nodes`, `Devices`, `Apps` + bottom gear).
@@ -110,38 +109,40 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) -> PanelActio
             }
         }
 
-        let gear_h = 44.0;
-        let spacer_h = (ui.available_height() - gear_h - 6.0).max(0.0);
+        let term_h = 44.0;
+        let spacer_h = (ui.available_height() - term_h - 6.0).max(0.0);
         if spacer_h > 0.0 {
             ui.add_space(spacer_h);
         }
-        let (gear_rect, gear_resp) =
-            ui.allocate_exact_size(Vec2::new(tile_w, gear_h), Sense::click());
-        let gear_hov = gear_resp.hovered();
-        let gear_tint = if gear_hov {
+        let (term_rect, term_resp) =
+            ui.allocate_exact_size(Vec2::new(tile_w, term_h), Sense::click());
+        let term_hov = term_resp.hovered();
+        let term_tint = if term_hov {
             TEXT_PRIMARY
+        } else if ui_state.terminal_visible {
+            Color32::from_rgb(0xD8, 0xD2, 0xC9)
         } else {
-            Color32::from_rgb(0x9A, 0x94, 0x8D)
+            Color32::from_rgb(0x8E, 0x88, 0x80)
         };
-        if gear_hov {
+        if term_hov {
             ui.painter().rect_filled(
-                gear_rect.shrink2(Vec2::new(6.0, 4.0)),
+                term_rect.shrink2(Vec2::new(6.0, 4.0)),
                 CornerRadius::same(6),
                 Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 8),
             );
         }
-        let gear_icon_rect = Rect::from_center_size(gear_rect.center(), Vec2::splat(20.0));
-        ui_icon_image(UiIcon::ActivitySettings, 20.0)
-            .tint(gear_tint)
-            .paint_at(ui, gear_icon_rect);
-        let gear_resp = gear_resp
-            .on_hover_text("Engine & Devices")
+        let term_icon_rect = Rect::from_center_size(term_rect.center(), Vec2::splat(20.0));
+        ui_icon_image(UiIcon::Terminal, 20.0)
+            .tint(term_tint)
+            .paint_at(ui, term_icon_rect);
+        let term_resp = term_resp
+            .on_hover_text("Open / Close Meters, Status & Logs Terminal (Ctrl+`)")
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        gear_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, "Engine & Devices Settings")
+        term_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, "Terminal")
         });
-        if gear_resp.clicked() {
-            action.open_engine_devices = true;
+        if term_resp.clicked() {
+            ui_state.terminal_visible = !ui_state.terminal_visible;
         }
     });
 
@@ -1087,9 +1088,23 @@ pub fn show_status_bar(
     ui: &mut Ui,
     tab: &WorkflowTabState,
     bg_running_tabs: usize,
-    ui_state: &mut UiStateCache,
     transient_status: Option<&str>,
 ) {
+    let st = &tab.stats;
+    let state_word = if st.running { "Running" } else { "Stopped" };
+    let bg_suffix = if bg_running_tabs > 0 {
+        let s = if bg_running_tabs == 1 { "" } else { "s" };
+        format!("  •  {bg_running_tabs} bg tab{s} running")
+    } else {
+        String::new()
+    };
+    let status_text = format!(
+        "Engine {state_word}  •  {} Hz  •  {} nodes  •  Blocks: {}{bg_suffix}",
+        st.sample_rate.max(48_000),
+        tab.project.nodes.len(),
+        st.processed_blocks
+    );
+
     Frame::NONE
         .fill(BG_STATUS_BAR)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
@@ -1098,51 +1113,10 @@ pub fn show_status_bar(
             ui.horizontal(|ui| {
                 if let Some(msg) = transient_status {
                     ui.label(RichText::new(msg).size(11.0).color(TEXT_SECONDARY));
-                } else {
-                    let st = &tab.stats;
-                    let state_word = if st.running { "Running" } else { "Stopped" };
-                    let bg_suffix = if bg_running_tabs > 0 {
-                        let s = if bg_running_tabs == 1 { "" } else { "s" };
-                        format!("  •  {bg_running_tabs} bg tab{s} running")
-                    } else {
-                        String::new()
-                    };
-                    let status_text = format!(
-                        "Engine {state_word}  •  {} Hz  •  {} nodes  •  Blocks: {}{bg_suffix}",
-                        st.sample_rate.max(48_000),
-                        tab.project.nodes.len(),
-                        st.processed_blocks
-                    );
-                    ui.label(RichText::new(status_text).size(11.0).color(TEXT_MUTED));
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if studio_button(
-                        ui,
-                        ButtonStyle {
-                            idle_bg: Color32::TRANSPARENT,
-                            hover_bg: BG_SURFACE_CARD,
-                            pressed_bg: BG_HOVER,
-                            idle_border: Color32::TRANSPARENT,
-                            hover_border: Color32::TRANSPARENT,
-                            idle_fg: if ui_state.terminal_visible {
-                                TEXT_SECONDARY
-                            } else {
-                                TEXT_MUTED
-                            },
-                            hover_fg: TEXT_PRIMARY,
-                            padding: Vec2::new(8.0, 2.0),
-                            min_size: Vec2::new(0.0, 20.0),
-                            corner: 4,
-                            enabled: true,
-                        },
-                        (ui_icon_image(UiIcon::Terminal, 13.0), RichText::new("Terminal").size(11.0)),
-                    )
-                    .on_hover_text("Open / Close Meters, Status & Logs Terminal (Ctrl+`)")
-                    .clicked()
-                    {
-                        ui_state.terminal_visible = !ui_state.terminal_visible;
-                    }
+                    ui.label(RichText::new(status_text).size(11.0).color(TEXT_MUTED));
                 });
             });
         });
