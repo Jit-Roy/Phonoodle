@@ -266,7 +266,7 @@ fn vscode_dock_geometry_and_toggle_bounds() {
 
     // Neither the Activity Bar right border nor the Palette right border is draggable/resizable
     for edge_x in [act_rect.max.x, pal_rect.max.x] {
-        harness.hover_at(egui::pos2(edge_x, 300.0));
+        harness.hover_at(egui::pos2(edge_x, 450.0));
         settle(&mut harness);
         let cursor = harness.state().last_cursor_icon;
         assert_eq!(
@@ -1657,6 +1657,15 @@ fn ctrl_zoom_updates_cache_state_and_hand_cursor_is_20px() {
     assert_eq!(img.size, [20, 20]);
 }
 
+fn click_activity_item(harness: &mut Harness<'_, PhonoodleApp>, label: &str) {
+    harness
+        .query_all_by_label(label)
+        .min_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x))
+        .unwrap_or_else(|| panic!("activity bar item: {label}"))
+        .click();
+    settle(harness);
+}
+
 #[test]
 fn close_all_tabs_opens_empty_workspace_with_templates() {
     let mut harness = test_harness();
@@ -1670,12 +1679,43 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
         harness.state().tabs.is_empty(),
         "expected closing last tab to leave 0 tabs open"
     );
-    assert!(has_label(&harness, "Empty workflow"));
-    assert!(has_label(&harness, "Start from scratch"));
-    assert!(has_label(&harness, "Starter templates"));
-    assert!(has_label(&harness, "App Audio to Virtual Cable"));
-    assert!(has_label(&harness, "Desktop Audio Splitter"));
-    assert!(has_label(&harness, "No workflow open  •  Ready"));
+
+    // Top action pills and stray '+' in workflow tab bar are removed when no tabs exist
+    assert!(!has_label(&harness, "Refresh Devices"));
+    assert_eq!(
+        count_label(&harness, "+"),
+        0,
+        "expected no stray '+' button in tab bar when 0 tabs are open"
+    );
+
+    // "Start from scratch" shows both "Empty workflow" and "Import workflow"
+    for lbl in [
+        "Start from scratch",
+        "Empty workflow",
+        "Import workflow",
+        "Starter templates",
+        "App Audio to Virtual Cable",
+        "Desktop Audio Splitter",
+        "No workflow open  •  Ready",
+    ] {
+        assert!(has_label(&harness, lbl), "missing empty workspace label: {lbl}");
+    }
+
+    // Activity Bar "Workflows" and "Templates" open separate dedicated sidebar panels
+    click_activity_item(&mut harness, "Workflows");
+    assert_eq!(harness.state().ui_state.palette_tab, 3);
+    assert!(has_label(&harness, "Filter Workflows: All"));
+    assert!(has_label(&harness, "No workflows open or saved yet"));
+
+    click_activity_item(&mut harness, "Templates");
+    assert_eq!(harness.state().ui_state.palette_tab, 4);
+    assert!(!has_label(&harness, "STARTER TEMPLATES"));
+    assert!(
+        harness
+            .query_all_by_label("App Audio to Virtual Cable")
+            .count()
+            == 2
+    );
 
     // Clicking "Empty workflow" creates a fresh blank workflow tab
     harness.get_by_label("Empty workflow").click();
@@ -1683,18 +1723,125 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
     assert_eq!(harness.state().tabs.len(), 1);
     assert_eq!(harness.state().tabs[0].title, "Untitled Workflow");
 
-    // Closing via Ctrl+W returns to Empty Workspace launcher again
+    // Switching back to "Workflows" now lists the open tab
+    click_activity_item(&mut harness, "Workflows");
+    assert_eq!(harness.state().ui_state.palette_tab, 3);
+    assert!(has_label(&harness, "OPEN WORKFLOWS"));
+
+    // Closing via Ctrl+W returns to Empty Workspace launcher; typing opens floating search dropdown
     harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::W);
     settle(&mut harness);
     assert!(harness.state().tabs.is_empty());
 
-    // Clicking a starter template spawns a pre-wired workflow tab
-    harness.get_by_label("Desktop Audio Splitter").click();
+    assert!(!has_label(&harness, "Clear Template Search"));
+    let scratch_hdr = harness.get_by_label("Start from scratch").rect();
+    let search_pt = egui::pos2(scratch_hdr.left() + 80.0, scratch_hdr.min.y - 38.0);
+    harness.hover_at(search_pt);
+    harness.drag_at(search_pt);
+    harness.drop_at(search_pt);
+    settle(&mut harness);
+    harness.input_mut().events.push(egui::Event::Text("splitter".to_owned()));
+    settle(&mut harness);
+    assert!(has_label(&harness, "Clear Template Search"));
+    harness.key_press(egui::Key::Enter);
     settle(&mut harness);
     assert_eq!(harness.state().tabs.len(), 1);
     assert_eq!(harness.state().tabs[0].title, "Desktop Audio Splitter");
     assert_eq!(harness.state().tabs[0].project.nodes.len(), 4);
     assert_eq!(harness.state().tabs[0].project.connections.len(), 3);
+}
+
+#[test]
+fn zoomed_out_nodes_keep_controls_visible_without_clipping() {
+    let mut harness = test_harness();
+    {
+        let tab = &mut harness.state_mut().tabs[0];
+        let _eq = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::Equalizer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-240.0, -90.0),
+        );
+        let _vo = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::VirtualOutput,
+                device_id: Some("vac_1".to_owned()),
+                device_name: Some("Line 1 (Virtual Audio Cable)".to_owned()),
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(80.0, -60.0),
+        );
+        tab.view.zoom = 0.45;
+        tab.view.center = egui::Vec2::ZERO;
+    }
+    settle(&mut harness);
+
+    let eq_id = harness.state().tabs[0]
+        .project
+        .nodes
+        .values()
+        .find(|n| n.node_type == NodeType::Equalizer)
+        .expect("eq node")
+        .id;
+    let vo_id = harness.state().tabs[0]
+        .project
+        .nodes
+        .values()
+        .find(|n| n.node_type == NodeType::VirtualOutput)
+        .expect("vo node")
+        .id;
+
+    let canvas_rect = {
+        let st = harness.state();
+        egui::Rect::from_min_max(
+            egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
+            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+        )
+    };
+    let eq_rect = {
+        let tab = &harness.state().tabs[0];
+        let n = &tab.project.nodes[&eq_id];
+        let sz = phonoodle::ui::state::estimate_node_size_with_devices(n, false, &tab.cached_devices);
+        let tl = phonoodle::ui::canvas::world_to_screen(canvas_rect, &tab.view, egui::pos2(n.x, n.y));
+        let br = phonoodle::ui::canvas::world_to_screen(
+            canvas_rect,
+            &tab.view,
+            egui::pos2(n.x + sz.0, n.y + sz.1),
+        );
+        egui::Rect::from_min_max(tl, br)
+    };
+    let vo_rect = {
+        let tab = &harness.state().tabs[0];
+        let n = &tab.project.nodes[&vo_id];
+        let sz = phonoodle::ui::state::estimate_node_size_with_devices(n, false, &tab.cached_devices);
+        let tl = phonoodle::ui::canvas::world_to_screen(canvas_rect, &tab.view, egui::pos2(n.x, n.y));
+        let br = phonoodle::ui::canvas::world_to_screen(
+            canvas_rect,
+            &tab.view,
+            egui::pos2(n.x + sz.0, n.y + sz.1),
+        );
+        egui::Rect::from_min_max(tl, br)
+    };
+
+    let air_rect = harness.get_by_label("Air 10kHz").rect();
+    assert!(
+        air_rect.max.y <= eq_rect.max.y - 1.0,
+        "expected zoomed-out Equalizer 'Air 10kHz' ({air_rect:?}) inside card ({eq_rect:?})"
+    );
+    let mute_rect = harness
+        .query_all_by_label("Mute")
+        .max_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x))
+        .expect("VirtualOutput Mute checkbox")
+        .rect();
+    assert!(
+        mute_rect.max.y <= vo_rect.max.y - 1.0,
+        "expected zoomed-out VirtualOutput 'Mute' ({mute_rect:?}) inside card ({vo_rect:?})"
+    );
 }
 
 

@@ -7,8 +7,14 @@ use crate::core::{
     DataFlow, NodeCategory, NodeType, UiStateCache, all_node_specs,
 };
 
+use std::path::PathBuf;
+
+use crate::ui::empty_state::{STARTER_TEMPLATES, StarterTemplateId};
 use crate::ui::icons::{UiIcon, node_icon_image, ui_icon_image};
-use crate::ui::state::{DeviceFilter, PaletteDragPayload, PaletteStateMut, WorkflowTabState};
+use crate::ui::state::{
+    DeviceFilter, PaletteDragPayload, PaletteStateMut, WorkflowFilter, WorkflowPaletteContext,
+    WorkflowTabState,
+};
 use crate::ui::theme::{
     ACCENT_AMBER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED, BG_STATUS_BAR, BG_SURFACE,
     BG_SURFACE_CARD, BG_TERMINAL_BODY, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE,
@@ -25,9 +31,12 @@ pub struct PanelAction {
     pub disconnect: Option<(u64, usize, u64, usize)>,
     pub close_palette: bool,
     pub close_terminal: bool,
+    pub switch_tab: Option<usize>,
+    pub open_workflow_path: Option<PathBuf>,
+    pub create_template: Option<StarterTemplateId>,
 }
 
-/// Renders the far-left VS Code Activity Bar (`Nodes`, `Devices`, `Apps` + bottom Terminal toggle).
+/// Renders the far-left VS Code Activity Bar (`Nodes`, `Devices`, `Apps`, `Workflows` + bottom Terminal toggle).
 pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
     let bar_rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(bar_rect, 0.0, BG_ACTIVITY_BAR);
@@ -43,6 +52,8 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
         (0usize, UiIcon::ActivityNodes, "Nodes", "Nodes Palette"),
         (1usize, UiIcon::ActivityDevices, "Devices", "Audio Devices Palette"),
         (2usize, UiIcon::ActivityApps, "Apps", "Running Applications Palette"),
+        (3usize, UiIcon::ActivityWorkflows, "Workflows", "Workflows Palette"),
+        (4usize, UiIcon::ActivityTemplates, "Templates", "Starter Templates Palette"),
     ];
 
     ui.vertical(|ui| {
@@ -138,10 +149,11 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
     });
 }
 
-/// Renders the left collapsible sidebar matching the active Activity Bar item (`Nodes`, `Devices`, `Apps`).
+/// Renders the left collapsible sidebar matching the active Activity Bar item (`Nodes`, `Devices`, `Apps`, `Workflows`).
 pub fn show_palette_panel(
     ui: &mut Ui,
     palette: PaletteStateMut<'_>,
+    mut workflows: WorkflowPaletteContext<'_>,
     ui_state: &mut UiStateCache,
     active_drag: &mut Option<PaletteDragPayload>,
 ) -> PanelAction {
@@ -149,6 +161,8 @@ pub fn show_palette_panel(
     let header_title = match ui_state.palette_tab {
         1 => "Devices",
         2 => "Apps",
+        3 => "Workflows",
+        4 => "Templates",
         _ => "Nodes",
     };
     Frame::NONE.fill(BG_WINDOW).show(ui, |ui| {
@@ -239,7 +253,7 @@ pub fn show_palette_panel(
                             (Some(DeviceFilter::Virtual), "Virtual Devices"),
                         ],
                     ),
-                    _ => show_palette_search_filter_row(
+                    2 => show_palette_search_filter_row(
                         ui,
                         palette.app_filter_text,
                         "Search Apps / PID...",
@@ -248,6 +262,33 @@ pub fn show_palette_panel(
                         "Filter Apps",
                         &[(false, "All"), (true, "Audio Processes Only")],
                     ),
+                    3 => show_palette_search_filter_row(
+                        ui,
+                        workflows.filter_text,
+                        "Search Workflows...",
+                        workflows.filter,
+                        None,
+                        "Filter Workflows",
+                        &[
+                            (None, "All"),
+                            (Some(WorkflowFilter::Open), "Open Workflows"),
+                            (Some(WorkflowFilter::Saved), "Saved Files"),
+                        ],
+                    ),
+                    _ => ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), 30.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            let w = ui.available_width();
+                            show_search_box_row(
+                                ui,
+                                workflows.template_filter_text,
+                                "Search Templates...",
+                                w,
+                            );
+                        },
+                    )
+                    .inner,
                 });
 
             let avail_for_scroll = (ui.available_height() - 8.0).max(40.0);
@@ -272,7 +313,9 @@ pub fn show_palette_panel(
                                 match ui_state.palette_tab {
                                     0 => show_nodes_tab(ui, &palette, &mut action, active_drag),
                                     1 => show_devices_tab(ui, &palette, &mut action, active_drag),
-                                    _ => show_apps_tab(ui, &palette, &mut action, active_drag),
+                                    2 => show_apps_tab(ui, &palette, &mut action, active_drag),
+                                    3 => show_workflows_tab(ui, &mut workflows, &mut action),
+                                    _ => show_templates_tab(ui, &workflows, &mut action),
                                 }
                                 ui.add_space(4.0);
                             });
@@ -600,6 +643,285 @@ fn show_apps_tab(
     }
 }
 
+enum PaletteBadge {
+    Node(NodeType),
+    WindowOutline,
+    WorkflowUi(Color32),
+}
+
+fn paint_palette_row_chrome(
+    ui: &mut Ui,
+    badge: PaletteBadge,
+    title: &str,
+    description: &str,
+    tooltip: Option<&str>,
+    selected_highlight: bool,
+    drag_enabled: bool,
+) -> egui::Response {
+    let sense = if drag_enabled {
+        Sense::click_and_drag()
+    } else {
+        Sense::click()
+    };
+    let desired = Vec2::new(ui.available_width().max(120.0), 44.0);
+    let (row_rect, resp) = ui.allocate_exact_size(desired, sense);
+    let hovered = resp.hovered();
+    let bg = if hovered {
+        BG_HOVER
+    } else if selected_highlight {
+        BG_SURFACE_CARD
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT {
+        ui.painter().rect_filled(row_rect, CornerRadius::same(6), bg);
+    }
+
+    let icon_center = Pos2::new(row_rect.left() + 20.0, row_rect.center().y);
+    match badge {
+        PaletteBadge::Node(nt) => {
+            let accent = node_accent_color(nt);
+            let badge_col = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34);
+            ui.painter().circle_filled(icon_center, 12.0, badge_col);
+            let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(14.0));
+            node_icon_image(nt, 14.0).paint_at(ui, icon_rect);
+        }
+        PaletteBadge::WindowOutline => {
+            let badge_col = Color32::from_rgba_unmultiplied(0x9E, 0x98, 0x90, 28);
+            ui.painter().circle_filled(icon_center, 12.0, badge_col);
+            let w_rect = Rect::from_center_size(icon_center, Vec2::splat(11.5));
+            let col = Color32::from_rgb(0x8E, 0x88, 0x80);
+            ui.painter().rect_stroke(
+                w_rect,
+                CornerRadius::same(2),
+                Stroke::new(1.2, col),
+                egui::StrokeKind::Inside,
+            );
+            let bar_y = w_rect.top() + w_rect.height() * 0.28;
+            ui.painter().line_segment(
+                [Pos2::new(w_rect.left(), bar_y), Pos2::new(w_rect.right(), bar_y)],
+                Stroke::new(1.2, col),
+            );
+        }
+        PaletteBadge::WorkflowUi(accent) => {
+            let badge_col = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 38);
+            ui.painter().circle_filled(icon_center, 12.0, badge_col);
+            let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(13.5));
+            ui_icon_image(UiIcon::ActivityWorkflows, 13.5)
+                .tint(accent)
+                .paint_at(ui, icon_rect);
+        }
+    }
+
+    let text_left = row_rect.left() + 40.0;
+    let text_max_w = (row_rect.right() - text_left - 8.0).max(40.0);
+    let title_col = Color32::WHITE;
+    let (title_galley, title_truncated) = layout_elided_line(
+        ui,
+        title,
+        egui::FontId::proportional(12.5),
+        title_col,
+        text_max_w,
+    );
+    ui.painter().galley(
+        Pos2::new(text_left, row_rect.top() + 5.0),
+        title_galley,
+        title_col,
+    );
+
+    let desc_col = Color32::from_rgb(0xD8, 0xD4, 0xCE);
+    let (desc_galley, desc_truncated) = layout_elided_line(
+        ui,
+        description,
+        egui::FontId::proportional(10.5),
+        desc_col,
+        text_max_w,
+    );
+    ui.painter().galley(
+        Pos2::new(text_left, row_rect.top() + 23.0),
+        desc_galley,
+        desc_col,
+    );
+
+    let title_owned = title.to_owned();
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &title_owned));
+
+    if let Some(tip) = tooltip {
+        resp.on_hover_text(tip)
+    } else if title_truncated || desc_truncated {
+        resp.on_hover_text(format!("{title}\n{description}"))
+    } else {
+        resp
+    }
+}
+
+fn show_workflows_tab(
+    ui: &mut Ui,
+    ctx: &mut WorkflowPaletteContext<'_>,
+    action: &mut PanelAction,
+) {
+    ui.spacing_mut().item_spacing.y = 3.0;
+    let needle = ctx.filter_text.trim().to_ascii_lowercase();
+    let filter = *ctx.filter;
+    let mut rendered_any = false;
+
+    if filter.is_none() || filter == Some(WorkflowFilter::Open) {
+        let matching_open: Vec<_> = ctx
+            .open_tabs
+            .iter()
+            .filter(|t| {
+                if needle.is_empty() {
+                    return true;
+                }
+                let path_s = t
+                    .file_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default();
+                t.title.to_ascii_lowercase().contains(&needle) || path_s.contains(&needle)
+            })
+            .collect();
+        if !matching_open.is_empty() {
+            rendered_any = true;
+            ui.add_space(4.0);
+            ui.label(RichText::new("OPEN WORKFLOWS").size(10.5).strong().color(TEXT_MUTED));
+            ui.add_space(3.0);
+            for t in matching_open {
+                let mut desc = format!("{} node{}", t.node_count, if t.node_count == 1 { "" } else { "s" });
+                if t.running {
+                    desc.push_str(" • Running");
+                }
+                if t.dirty {
+                    desc.push_str(" • Unsaved");
+                }
+                if let Some(p) = &t.file_path
+                    && let Some(name) = p.file_name().and_then(|s| s.to_str())
+                {
+                    desc.push_str(&format!(" • {name}"));
+                }
+                let tip = t
+                    .file_path
+                    .as_ref()
+                    .map(|p| format!("{}\n{desc}\n{}", t.title, p.display()))
+                    .unwrap_or_else(|| format!("{}\n{desc}", t.title));
+                let accent = if t.is_active { ACCENT_AMBER } else { STATUS_GREEN };
+                if paint_palette_row_chrome(
+                    ui,
+                    PaletteBadge::WorkflowUi(accent),
+                    &t.title,
+                    &desc,
+                    Some(&tip),
+                    t.is_active,
+                    false,
+                )
+                .clicked()
+                {
+                    action.switch_tab = Some(t.index);
+                }
+            }
+        }
+    }
+
+    if filter.is_none() || filter == Some(WorkflowFilter::Saved) {
+        let saved: Vec<PathBuf> = ctx
+            .recent_paths
+            .iter()
+            .filter_map(|raw| {
+                let p = PathBuf::from(raw);
+                if !p.is_file() {
+                    return None;
+                }
+                let stem = p.file_stem()?.to_str()?.to_owned();
+                if !needle.is_empty()
+                    && !stem.to_ascii_lowercase().contains(&needle)
+                    && !raw.to_ascii_lowercase().contains(&needle)
+                {
+                    return None;
+                }
+                Some(p)
+            })
+            .collect();
+        if !saved.is_empty() {
+            ui.add_space(if rendered_any { 10.0 } else { 4.0 });
+            rendered_any = true;
+            ui.label(RichText::new("SAVED FILES").size(10.5).strong().color(TEXT_MUTED));
+            ui.add_space(3.0);
+            for path in saved {
+                let title = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Workflow")
+                    .to_owned();
+                let desc = path.to_string_lossy().into_owned();
+                let tip = format!("{title}\n{desc}");
+                if paint_palette_row_chrome(
+                    ui,
+                    PaletteBadge::WorkflowUi(Color32::from_rgb(0x6B, 0x9A, 0xD9)),
+                    &title,
+                    &desc,
+                    Some(&tip),
+                    false,
+                    false,
+                )
+                .clicked()
+                {
+                    action.open_workflow_path = Some(path);
+                }
+            }
+        }
+    }
+
+    if !rendered_any {
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new("No workflows open or saved yet")
+                .size(11.5)
+                .color(TEXT_MUTED),
+        );
+    }
+}
+
+fn show_templates_tab(
+    ui: &mut Ui,
+    ctx: &WorkflowPaletteContext<'_>,
+    action: &mut PanelAction,
+) {
+    ui.spacing_mut().item_spacing.y = 3.0;
+    let needle = ctx.template_filter_text.trim().to_ascii_lowercase();
+    let templates: Vec<_> = STARTER_TEMPLATES
+        .iter()
+        .filter(|spec| {
+            needle.is_empty()
+                || spec.title.to_ascii_lowercase().contains(&needle)
+                || spec.description.to_ascii_lowercase().contains(&needle)
+                || spec.keywords.contains(&needle)
+        })
+        .collect();
+    if templates.is_empty() {
+        ui.add_space(8.0);
+        ui.label(RichText::new("No matching templates").color(TEXT_MUTED));
+        return;
+    }
+    ui.add_space(4.0);
+    for spec in templates {
+        let tip = format!("{}\n{}", spec.title, spec.description);
+        if paint_palette_row_chrome(
+            ui,
+            PaletteBadge::Node(spec.icon_node),
+            spec.title,
+            spec.description,
+            Some(&tip),
+            false,
+            false,
+        )
+        .clicked()
+        {
+            action.create_template = Some(spec.id);
+        }
+    }
+}
+
 struct PaletteItem<'a> {
     icon_type: Option<NodeType>,
     title: &'a str,
@@ -614,80 +936,18 @@ fn render_palette_item(
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
-    let desired = Vec2::new(ui.available_width().max(120.0), 44.0);
-    let (row_rect, resp) = ui.allocate_exact_size(desired, Sense::click_and_drag());
-    let hovered = resp.hovered();
-    let bg = if hovered { BG_HOVER } else { Color32::TRANSPARENT };
-    ui.painter()
-        .rect_filled(row_rect, CornerRadius::same(6), bg);
-
-    let icon_center = Pos2::new(row_rect.left() + 20.0, row_rect.center().y);
-    if let Some(nt) = item.icon_type {
-        let accent = node_accent_color(nt);
-        let badge_col = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34);
-        ui.painter().circle_filled(icon_center, 12.0, badge_col);
-        let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(14.0));
-        node_icon_image(nt, 14.0).paint_at(ui, icon_rect);
-    } else {
-        // Match `app_session_icon(False)` inside the same circular badge container
-        let badge_col = Color32::from_rgba_unmultiplied(0x9E, 0x98, 0x90, 28);
-        ui.painter().circle_filled(icon_center, 12.0, badge_col);
-        let w_rect = Rect::from_center_size(icon_center, Vec2::splat(11.5));
-        let col = Color32::from_rgb(0x8E, 0x88, 0x80);
-        ui.painter().rect_stroke(
-            w_rect,
-            CornerRadius::same(2),
-            Stroke::new(1.2, col),
-            egui::StrokeKind::Inside,
-        );
-        let bar_y = w_rect.top() + w_rect.height() * 0.28;
-        ui.painter().line_segment(
-            [Pos2::new(w_rect.left(), bar_y), Pos2::new(w_rect.right(), bar_y)],
-            Stroke::new(1.2, col),
-        );
-    }
-
-    let text_left = row_rect.left() + 40.0;
-    let text_max_w = (row_rect.right() - text_left - 8.0).max(40.0);
-    let title_col = Color32::WHITE;
-    let (title_galley, title_truncated) = layout_elided_line(
+    let badge = item
+        .icon_type
+        .map_or(PaletteBadge::WindowOutline, PaletteBadge::Node);
+    let resp = paint_palette_row_chrome(
         ui,
+        badge,
         item.title,
-        egui::FontId::proportional(12.5),
-        title_col,
-        text_max_w,
-    );
-    ui.painter().galley(
-        Pos2::new(text_left, row_rect.top() + 5.0),
-        title_galley,
-        title_col,
-    );
-
-    let desc_col = Color32::from_rgb(0xD8, 0xD4, 0xCE);
-    let (desc_galley, desc_truncated) = layout_elided_line(
-        ui,
         item.description,
-        egui::FontId::proportional(10.5),
-        desc_col,
-        text_max_w,
+        item.tooltip,
+        false,
+        true,
     );
-    ui.painter().galley(
-        Pos2::new(text_left, row_rect.top() + 23.0),
-        desc_galley,
-        desc_col,
-    );
-
-    let title_owned = item.title.to_owned();
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &title_owned));
-
-    let resp = if let Some(tip) = item.tooltip {
-        resp.on_hover_text(tip)
-    } else if title_truncated || desc_truncated {
-        resp.on_hover_text(format!("{}\n{}", item.title, item.description))
-    } else {
-        resp
-    };
     if resp.double_clicked() {
         action.add_to_canvas = Some(item.payload.clone());
     }

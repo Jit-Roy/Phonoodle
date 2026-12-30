@@ -394,6 +394,9 @@ fn show_workflow_tabs(
     active_tab: usize,
     cmd: &mut TitlebarCommand,
 ) {
+    if tabs.is_empty() {
+        return;
+    }
     let total_tabs_w: f32 = tabs.iter().map(|t| workflow_tab_width(ui, t)).sum::<f32>()
         + (tabs.len().saturating_sub(1) as f32 * 2.0);
     let max_tabs_w = (ui.available_width() - 36.0).max(80.0);

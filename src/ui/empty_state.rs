@@ -1,15 +1,17 @@
+use std::path::PathBuf;
+
 use egui::{
-    Align, Color32, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense,
-    Stroke, TextEdit, Ui, Vec2,
+    Align, Color32, CornerRadius, Frame, Key, Layout, Margin, Order, Pos2, Rect, RichText,
+    ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2,
 };
 
 use crate::core::{DataFlow, DeviceInfo, NodeType};
 use crate::ui::icons::{UiIcon, node_icon_image, ui_icon_image};
 use crate::ui::state::{PaletteDragPayload, WorkflowTabState};
 use crate::ui::theme::{
-    BG_CANVAS, BG_HOVER, BG_PRESSED, BG_SURFACE, BG_SURFACE_CARD, BG_SURFACE_HEADER, BORDER_HOVER,
-    BORDER_STRONG, BORDER_SUBTLE, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, TEXT_INPUT, TEXT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY, layout_elided_line, node_accent_color,
+    BG_CANVAS, BG_HOVER, BG_PRESSED, BG_SURFACE, BG_SURFACE_CARD, BG_SURFACE_HEADER, BORDER_STRONG,
+    BORDER_SUBTLE, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MENU_BG, MENU_BORDER, TEXT_INPUT,
+    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, layout_elided_line, node_accent_color,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,20 +28,20 @@ pub enum EmptyStateAction {
     None,
     NewWorkflow,
     ImportWorkflow,
-    RefreshDevices,
+    OpenWorkflowPath(PathBuf),
     CreateFromTemplate(StarterTemplateId),
 }
 
-struct StarterTemplateSpec {
-    id: StarterTemplateId,
-    title: &'static str,
-    description: &'static str,
-    tag: &'static str,
-    icon_node: NodeType,
-    keywords: &'static str,
+pub struct StarterTemplateSpec {
+    pub id: StarterTemplateId,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub tag: &'static str,
+    pub icon_node: NodeType,
+    pub keywords: &'static str,
 }
 
-const STARTER_TEMPLATES: &[StarterTemplateSpec] = &[
+pub const STARTER_TEMPLATES: &[StarterTemplateSpec] = &[
     StarterTemplateSpec {
         id: StarterTemplateId::AppToVirtualCable,
         title: "App Audio to Virtual Cable",
@@ -83,13 +85,18 @@ const STARTER_TEMPLATES: &[StarterTemplateSpec] = &[
 ];
 
 /// Renders the ComfyUI-inspired empty-workspace launcher when all workflow tabs are closed.
-pub fn show_empty_workspace(ui: &mut Ui, search_query: &mut String) -> (EmptyStateAction, Rect) {
+pub fn show_empty_workspace(
+    ui: &mut Ui,
+    search_query: &mut String,
+    search_selected_idx: &mut usize,
+    recent_paths: &[String],
+) -> (EmptyStateAction, Rect) {
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, 0.0, BG_CANVAS);
 
     let mut action = EmptyStateAction::None;
     let col_w = (rect.width() - 48.0).clamp(280.0, 520.0);
-    let top_pad = ((rect.height() - 450.0) * 0.34).clamp(22.0, 84.0);
+    let top_pad = ((rect.height() - 460.0) * 0.34).clamp(22.0, 84.0);
     let col_left = rect.center().x - col_w * 0.5;
     let content_rect = Rect::from_min_max(
         Pos2::new(col_left, rect.top() + top_pad),
@@ -99,129 +106,69 @@ pub fn show_empty_workspace(ui: &mut Ui, search_query: &mut String) -> (EmptySta
         ),
     );
 
+    let mut search_bar_rect = Rect::NOTHING;
+    let mut enter_pressed = false;
     ui.scope_builder(egui::UiBuilder::new().max_rect(content_rect), |ui| {
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         ui.vertical(|ui| {
             ui.set_width(col_w);
             ui.spacing_mut().item_spacing.y = 0.0;
 
-            show_top_action_pills(ui, col_w, &mut action);
-            ui.add_space(16.0);
-            show_template_search_bar(ui, col_w, search_query);
+            let (bar_r, enter) = show_template_search_bar(ui, col_w, search_query);
+            search_bar_rect = bar_r;
+            enter_pressed = enter;
             ui.add_space(20.0);
             show_start_from_scratch_section(ui, col_w, &mut action);
             ui.add_space(16.0);
-            show_starter_templates_section(ui, col_w, search_query, &mut action);
+            show_starter_templates_section(ui, col_w, &mut action);
         });
     });
+
+    if !search_query.trim().is_empty() {
+        show_empty_search_dropdown(
+            ui,
+            rect,
+            search_bar_rect,
+            search_query,
+            search_selected_idx,
+            recent_paths,
+            enter_pressed,
+            &mut action,
+        );
+    } else {
+        *search_selected_idx = 0;
+    }
 
     ui.allocate_rect(rect, Sense::hover());
     (action, rect)
 }
 
-fn show_top_action_pills(ui: &mut Ui, col_w: f32, action: &mut EmptyStateAction) {
-    let pills = [
-        (
-            "New Workflow",
-            UiIcon::NewWorkflow,
-            EmptyStateAction::NewWorkflow,
-            "Create a blank workflow (Ctrl+N)",
-        ),
-        (
-            "Import Workflow",
-            UiIcon::Folder,
-            EmptyStateAction::ImportWorkflow,
-            "Import an existing workflow file (Ctrl+O)",
-        ),
-        (
-            "Refresh Devices",
-            UiIcon::Refresh,
-            EmptyStateAction::RefreshDevices,
-            "Refresh Windows audio devices & applications (F5)",
-        ),
-    ];
-    let gap = 8.0_f32;
-    let btn_h = 30.0_f32;
-    let widths: Vec<f32> = pills
-        .iter()
-        .map(|(lbl, ..)| {
-            let tw = ui
-                .painter()
-                .layout_no_wrap((*lbl).to_owned(), egui::FontId::proportional(12.0), TEXT_PRIMARY)
-                .size()
-                .x;
-            (tw + 38.0).max(108.0)
-        })
-        .collect();
-    let total_w: f32 = widths.iter().sum::<f32>() + gap * (pills.len() - 1) as f32;
-    let side_pad = ((col_w - total_w) * 0.5).max(0.0);
-
-    ui.allocate_ui_with_layout(
-        Vec2::new(col_w, btn_h),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.add_space(side_pad);
-            ui.spacing_mut().item_spacing.x = gap;
-            for ((label, icon, act, tip), btn_w) in pills.into_iter().zip(widths) {
-                let (pill_rect, resp) =
-                    ui.allocate_exact_size(Vec2::new(btn_w, btn_h), Sense::click());
-                let hov = resp.hovered();
-                let pressed = resp.is_pointer_button_down_on();
-                let bg = if pressed {
-                    BG_PRESSED
-                } else if hov {
-                    BG_HOVER
-                } else {
-                    BG_SURFACE_CARD
-                };
-                let bdr = if hov || pressed {
-                    BORDER_HOVER
-                } else {
-                    BORDER_STRONG
-                };
-                ui.painter().rect_filled(pill_rect, CornerRadius::same(7), bg);
-                ui.painter().rect_stroke(
-                    pill_rect,
-                    CornerRadius::same(7),
-                    Stroke::new(1.0, bdr),
-                    egui::StrokeKind::Inside,
-                );
-                let icon_rect = Rect::from_center_size(
-                    Pos2::new(pill_rect.left() + 17.0, pill_rect.center().y),
-                    Vec2::splat(13.5),
-                );
-                ui_icon_image(icon, 13.5).paint_at(ui, icon_rect);
-                ui.painter().text(
-                    Pos2::new(pill_rect.left() + 30.0, pill_rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    label,
-                    egui::FontId::proportional(12.0),
-                    if hov { Color32::WHITE } else { TEXT_PRIMARY },
-                );
-
-                let resp = resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(tip);
-                resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-                if resp.clicked() {
-                    *action = act;
-                }
-            }
-        },
-    );
-}
-
-fn show_template_search_bar(ui: &mut Ui, col_w: f32, search_query: &mut String) {
-    let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(col_w, 38.0), Sense::hover());
+fn show_template_search_bar(
+    ui: &mut Ui,
+    col_w: f32,
+    search_query: &mut String,
+) -> (Rect, bool) {
+    let (bar_rect, bar_resp) = ui.allocate_exact_size(Vec2::new(col_w, 38.0), Sense::click());
+    let te_id = ui.make_persistent_id("empty_workspace_search_input");
+    let has_focus = ui.ctx().memory(|m| m.has_focus(te_id));
     ui.painter()
         .rect_filled(bar_rect, CornerRadius::same(8), BG_SURFACE);
     ui.painter().rect_stroke(
         bar_rect,
         CornerRadius::same(8),
-        Stroke::new(1.0, BORDER_STRONG),
+        Stroke::new(
+            1.0,
+            if has_focus || bar_resp.hovered() {
+                Color32::from_rgb(0x52, 0x4D, 0x47)
+            } else {
+                BORDER_STRONG
+            },
+        ),
         egui::StrokeKind::Inside,
     );
 
+    let mut enter_pressed = false;
+    let mut focus_requested = bar_resp.clicked();
     ui.scope_builder(
         egui::UiBuilder::new().max_rect(bar_rect.shrink2(Vec2::new(12.0, 4.0))),
         |ui| {
@@ -229,10 +176,11 @@ fn show_template_search_bar(ui: &mut Ui, col_w: f32, search_query: &mut String) 
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.add(ui_icon_image(UiIcon::Search, 14.5));
 
-                let right_badge_w = if search_query.is_empty() { 44.0 } else { 24.0 };
+                let right_badge_w = if search_query.is_empty() { 0.0 } else { 24.0 };
                 let te_w = (ui.available_width() - right_badge_w - 6.0).max(80.0);
-                ui.add(
+                let te_resp = ui.add(
                     TextEdit::singleline(search_query)
+                        .id(te_id)
                         .hint_text("Search workflows and templates...")
                         .frame(Frame::NONE)
                         .margin(Margin::ZERO)
@@ -241,26 +189,18 @@ fn show_template_search_bar(ui: &mut Ui, col_w: f32, search_query: &mut String) 
                         .text_color(TEXT_INPUT)
                         .desired_width(te_w),
                 );
+                if focus_requested {
+                    te_resp.request_focus();
+                    focus_requested = false;
+                }
+                if (has_focus || te_resp.has_focus() || te_resp.lost_focus())
+                    && ui.input(|i| i.key_pressed(Key::Enter))
+                {
+                    enter_pressed = true;
+                }
 
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if search_query.is_empty() {
-                        let (krect, _) = ui.allocate_exact_size(Vec2::new(40.0, 20.0), Sense::hover());
-                        ui.painter()
-                            .rect_filled(krect, CornerRadius::same(4), BG_SURFACE_HEADER);
-                        ui.painter().rect_stroke(
-                            krect,
-                            CornerRadius::same(4),
-                            Stroke::new(1.0, BORDER_SUBTLE),
-                            egui::StrokeKind::Inside,
-                        );
-                        ui.painter().text(
-                            krect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "Ctrl+N",
-                            egui::FontId::proportional(10.0),
-                            TEXT_MUTED,
-                        );
-                    } else {
+                if !search_query.is_empty() {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let (crect, cresp) =
                             ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
                         let chov = cresp.hovered();
@@ -291,11 +231,308 @@ fn show_template_search_bar(ui: &mut Ui, col_w: f32, search_query: &mut String) 
                         if cresp.clicked() {
                             search_query.clear();
                         }
-                    }
-                });
+                    });
+                }
             });
         },
     );
+    (bar_rect, enter_pressed)
+}
+
+enum SearchHitKind {
+    SavedWorkflow(PathBuf),
+    Template(&'static StarterTemplateSpec),
+}
+
+struct SearchHit {
+    title: String,
+    subtitle: String,
+    kind: SearchHitKind,
+}
+
+fn collect_empty_search_hits(search_query: &str, recent_paths: &[String]) -> Vec<SearchHit> {
+    let needle = search_query.trim().to_ascii_lowercase();
+    let mut hits = Vec::new();
+
+    for raw in recent_paths {
+        let p = PathBuf::from(raw);
+        if !p.is_file() {
+            continue;
+        }
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if stem.to_ascii_lowercase().contains(&needle)
+            || raw.to_ascii_lowercase().contains(&needle)
+        {
+            hits.push(SearchHit {
+                title: stem.to_owned(),
+                subtitle: p.to_string_lossy().into_owned(),
+                kind: SearchHitKind::SavedWorkflow(p),
+            });
+        }
+    }
+
+    for spec in STARTER_TEMPLATES {
+        if spec.title.to_ascii_lowercase().contains(&needle)
+            || spec.description.to_ascii_lowercase().contains(&needle)
+            || spec.keywords.contains(&needle)
+        {
+            hits.push(SearchHit {
+                title: spec.title.to_owned(),
+                subtitle: spec.description.to_owned(),
+                kind: SearchHitKind::Template(spec),
+            });
+        }
+    }
+
+    hits.sort_by_key(|h| {
+        let is_tpl = u8::from(matches!(h.kind, SearchHitKind::Template(_)));
+        let title_lc = h.title.to_ascii_lowercase();
+        let rank = if title_lc.starts_with(&needle) {
+            0u8
+        } else if title_lc.contains(&needle) {
+            1
+        } else {
+            2
+        };
+        (is_tpl, rank)
+    });
+    hits
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_empty_search_dropdown(
+    ui: &mut Ui,
+    canvas_rect: Rect,
+    bar_rect: Rect,
+    search_query: &mut String,
+    selected_idx: &mut usize,
+    recent_paths: &[String],
+    enter_pressed: bool,
+    action: &mut EmptyStateAction,
+) {
+    if ui.input(|i| i.key_pressed(Key::Escape)) {
+        search_query.clear();
+        *selected_idx = 0;
+        return;
+    }
+
+    let hits = collect_empty_search_hits(search_query, recent_paths);
+    if hits.is_empty() {
+        *selected_idx = 0;
+    } else {
+        *selected_idx = (*selected_idx).min(hits.len() - 1);
+        if ui.input(|i| i.key_pressed(Key::ArrowDown)) {
+            *selected_idx = (*selected_idx + 1) % hits.len();
+        } else if ui.input(|i| i.key_pressed(Key::ArrowUp)) {
+            *selected_idx = (*selected_idx + hits.len() - 1) % hits.len();
+        }
+    }
+
+    let mut chosen: Option<usize> = None;
+    let max_h = (canvas_rect.bottom() - bar_rect.bottom() - 24.0).clamp(140.0, 360.0);
+    let area_pos = Pos2::new(bar_rect.left(), bar_rect.bottom() + 4.0);
+    let area_resp = egui::Area::new(ui.make_persistent_id("empty_search_dropdown"))
+        .fixed_pos(area_pos)
+        .fade_in(false)
+        .order(Order::Foreground)
+        .show(ui.ctx(), |ui| {
+            Frame::NONE
+                .fill(MENU_BG)
+                .stroke(Stroke::new(1.0, MENU_BORDER))
+                .corner_radius(CornerRadius::same(10))
+                .shadow(egui::epaint::Shadow {
+                    offset: [0, 8],
+                    blur: 20,
+                    spread: 0,
+                    color: Color32::from_black_alpha(150),
+                })
+                .inner_margin(Margin::same(6))
+                .show(ui, |ui| {
+                    ui.set_width((bar_rect.width() - 12.0).max(200.0));
+                    ui.scope(|ui| {
+                        let w = &mut ui.visuals_mut().widgets;
+                        w.inactive.fg_stroke.color = Color32::WHITE;
+                        w.hovered.fg_stroke.color = Color32::WHITE;
+                        w.active.fg_stroke.color = Color32::WHITE;
+                        let s = &mut ui.spacing_mut().scroll;
+                        s.floating = false;
+                        s.bar_width = 6.0;
+                        s.bar_inner_margin = 4.0;
+                        s.bar_outer_margin = 2.0;
+                        s.dormant_handle_opacity = 0.55;
+                        s.active_handle_opacity = 0.90;
+                        s.interact_handle_opacity = 1.0;
+
+                        ScrollArea::vertical()
+                            .id_salt("empty_search_dropdown_scroll")
+                            .max_height(max_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                if hits.is_empty() {
+                                    ui.add_space(14.0);
+                                    ui.centered_and_justified(|ui| {
+                                        ui.label(
+                                            RichText::new("No matching workflows or templates")
+                                                .size(12.0)
+                                                .color(TEXT_MUTED),
+                                        );
+                                    });
+                                    ui.add_space(14.0);
+                                    return;
+                                }
+
+                                let mut shown_wf_hdr = false;
+                                let mut shown_tpl_hdr = false;
+                                for (idx, hit) in hits.iter().enumerate() {
+                                    match hit.kind {
+                                        SearchHitKind::SavedWorkflow(_) if !shown_wf_hdr => {
+                                            shown_wf_hdr = true;
+                                            ui.add_space(2.0);
+                                            ui.label(
+                                                RichText::new("  Workflows")
+                                                    .size(11.0)
+                                                    .color(TEXT_MUTED),
+                                            );
+                                            ui.add_space(2.0);
+                                        }
+                                        SearchHitKind::Template(_) if !shown_tpl_hdr => {
+                                            shown_tpl_hdr = true;
+                                            ui.add_space(if shown_wf_hdr { 6.0 } else { 2.0 });
+                                            ui.label(
+                                                RichText::new("  Templates")
+                                                    .size(11.0)
+                                                    .color(TEXT_MUTED),
+                                            );
+                                            ui.add_space(2.0);
+                                        }
+                                        _ => {}
+                                    }
+                                    if show_search_dropdown_row(ui, hit, idx == *selected_idx)
+                                        .clicked()
+                                    {
+                                        chosen = Some(idx);
+                                    }
+                                }
+                            });
+                    });
+                });
+        });
+
+    if enter_pressed && !hits.is_empty() {
+        chosen = Some(*selected_idx);
+    }
+    if let Some(idx) = chosen
+        && let Some(hit) = hits.get(idx)
+    {
+        search_query.clear();
+        *selected_idx = 0;
+        *action = match &hit.kind {
+            SearchHitKind::SavedWorkflow(path) => EmptyStateAction::OpenWorkflowPath(path.clone()),
+            SearchHitKind::Template(spec) => EmptyStateAction::CreateFromTemplate(spec.id),
+        };
+        return;
+    }
+
+    let dropdown_rect = area_resp.response.rect;
+    if ui.input(|i| i.pointer.any_pressed())
+        && let Some(ptr) = ui.input(|i| i.pointer.interact_pos())
+        && !bar_rect.contains(ptr)
+        && !dropdown_rect.contains(ptr)
+    {
+        search_query.clear();
+        *selected_idx = 0;
+    }
+}
+
+fn show_search_dropdown_row(ui: &mut Ui, hit: &SearchHit, is_selected: bool) -> egui::Response {
+    let w = ui.available_width().max(180.0);
+    let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(w, 44.0), Sense::click());
+    let hov = resp.hovered();
+    if is_selected || hov {
+        let fill = if hov { BG_PRESSED } else { BG_HOVER };
+        ui.painter().rect_filled(row_rect, CornerRadius::same(7), fill);
+    }
+
+    let icon_center = Pos2::new(row_rect.left() + 22.0, row_rect.center().y);
+    match hit.kind {
+        SearchHitKind::SavedWorkflow(_) => {
+            let accent = Color32::from_rgb(0x6B, 0x9A, 0xD9);
+            let badge_col = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 36);
+            ui.painter().circle_filled(icon_center, 13.0, badge_col);
+            let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(14.0));
+            ui_icon_image(UiIcon::ActivityWorkflows, 14.0)
+                .tint(accent)
+                .paint_at(ui, icon_rect);
+        }
+        SearchHitKind::Template(spec) => {
+            let accent = node_accent_color(spec.icon_node);
+            let badge_col = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 36);
+            ui.painter().circle_filled(icon_center, 13.0, badge_col);
+            let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(14.5));
+            node_icon_image(spec.icon_node, 14.5).paint_at(ui, icon_rect);
+        }
+    }
+
+    let hint_reserve = if is_selected || hov { 32.0 } else { 8.0 };
+    if is_selected || hov {
+        let ret_rect = Rect::from_center_size(
+            Pos2::new(row_rect.right() - 18.0, row_rect.center().y),
+            Vec2::new(20.0, 18.0),
+        );
+        ui.painter()
+            .rect_filled(ret_rect, CornerRadius::same(4), BG_SURFACE_HEADER);
+        ui.painter().rect_stroke(
+            ret_rect,
+            CornerRadius::same(4),
+            Stroke::new(1.0, BORDER_STRONG),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            ret_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "↵",
+            egui::FontId::proportional(11.0),
+            TEXT_SECONDARY,
+        );
+    }
+
+    let text_left = row_rect.left() + 44.0;
+    let max_w = (row_rect.right() - text_left - hint_reserve).max(60.0);
+    let (title_galley, _) = layout_elided_line(
+        ui,
+        &hit.title,
+        egui::FontId::proportional(12.5),
+        Color32::WHITE,
+        max_w,
+    );
+    ui.painter().galley(
+        Pos2::new(text_left, row_rect.top() + 5.0),
+        title_galley,
+        Color32::WHITE,
+    );
+
+    let (sub_galley, _) = layout_elided_line(
+        ui,
+        &hit.subtitle,
+        egui::FontId::proportional(10.5),
+        Color32::from_rgb(0xD8, 0xD4, 0xCE),
+        max_w,
+    );
+    ui.painter().galley(
+        Pos2::new(text_left, row_rect.top() + 24.0),
+        sub_galley,
+        Color32::from_rgb(0xD8, 0xD4, 0xCE),
+    );
+
+    let title_owned = hit.title.clone();
+    let resp = resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(format!("{}\n{}", hit.title, hit.subtitle));
+    resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &title_owned));
+    resp
 }
 
 fn show_start_from_scratch_section(
@@ -306,6 +543,43 @@ fn show_start_from_scratch_section(
     ui.label(RichText::new("Start from scratch").size(12.0).color(TEXT_MUTED));
     ui.add_space(6.0);
 
+    if show_scratch_action_row(
+        ui,
+        col_w,
+        None,
+        "Empty workflow",
+        "Create a blank audio canvas — drag nodes from the palette or right-click to add",
+        "Create Empty Workflow (Ctrl+N)",
+    )
+    .clicked()
+    {
+        *action = EmptyStateAction::NewWorkflow;
+    }
+
+    ui.add_space(6.0);
+
+    if show_scratch_action_row(
+        ui,
+        col_w,
+        Some(UiIcon::Folder),
+        "Import workflow",
+        "Open an existing Phonoodle workflow file (.json, .aflow, .afgraph)",
+        "Import Workflow File (Ctrl+O)",
+    )
+    .clicked()
+    {
+        *action = EmptyStateAction::ImportWorkflow;
+    }
+}
+
+fn show_scratch_action_row(
+    ui: &mut Ui,
+    col_w: f32,
+    badge_icon: Option<UiIcon>,
+    title: &str,
+    desc: &str,
+    tooltip: &str,
+) -> egui::Response {
     let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(col_w, 48.0), Sense::click());
     let hov = resp.hovered();
     let fill = if resp.is_pointer_button_down_on() {
@@ -335,19 +609,24 @@ fn show_start_from_scratch_section(
         Stroke::new(1.0, BORDER_STRONG),
         egui::StrokeKind::Inside,
     );
-    ui.painter().text(
-        badge_rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "+",
-        egui::FontId::proportional(17.0),
-        if hov { Color32::WHITE } else { TEXT_PRIMARY },
-    );
+    if let Some(ic) = badge_icon {
+        let icon_rect = Rect::from_center_size(badge_rect.center(), Vec2::splat(15.0));
+        ui_icon_image(ic, 15.0).paint_at(ui, icon_rect);
+    } else {
+        ui.painter().text(
+            badge_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "+",
+            egui::FontId::proportional(17.0),
+            if hov { Color32::WHITE } else { TEXT_PRIMARY },
+        );
+    }
 
     let text_left = row_rect.left() + 52.0;
     let max_w = (row_rect.right() - text_left - 12.0).max(80.0);
     let (title_galley, _) = layout_elided_line(
         ui,
-        "Empty workflow",
+        title,
         egui::FontId::proportional(13.0),
         Color32::WHITE,
         max_w,
@@ -358,7 +637,6 @@ fn show_start_from_scratch_section(
         Color32::WHITE,
     );
 
-    let desc = "Create a blank audio canvas — drag nodes from the palette or right-click to add";
     let (desc_galley, _) = layout_elided_line(
         ui,
         desc,
@@ -372,34 +650,21 @@ fn show_start_from_scratch_section(
         Color32::from_rgb(0xD8, 0xD4, 0xCE),
     );
 
+    let title_owned = title.to_owned();
     let resp = resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Create Empty Workflow (Ctrl+N)");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Empty workflow"));
-    if resp.clicked() {
-        *action = EmptyStateAction::NewWorkflow;
-    }
+        .on_hover_text(tooltip);
+    resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &title_owned));
+    resp
 }
 
 fn show_starter_templates_section(
     ui: &mut Ui,
     col_w: f32,
-    search_query: &str,
     action: &mut EmptyStateAction,
 ) {
     ui.label(RichText::new("Starter templates").size(12.0).color(TEXT_MUTED));
     ui.add_space(6.0);
-
-    let needle = search_query.trim().to_ascii_lowercase();
-    let matching: Vec<&StarterTemplateSpec> = STARTER_TEMPLATES
-        .iter()
-        .filter(|spec| {
-            needle.is_empty()
-                || spec.title.to_ascii_lowercase().contains(&needle)
-                || spec.description.to_ascii_lowercase().contains(&needle)
-                || spec.keywords.contains(&needle)
-        })
-        .collect();
 
     let scroll_h = ui.available_height().max(90.0);
     ui.scope(|ui| {
@@ -423,16 +688,7 @@ fn show_starter_templates_section(
             .show(ui, |ui| {
                 ui.set_width(col_w);
                 ui.spacing_mut().item_spacing.y = 4.0;
-                if matching.is_empty() {
-                    ui.add_space(20.0);
-                    ui.label(
-                        RichText::new("No matching templates")
-                            .size(12.0)
-                            .color(TEXT_MUTED),
-                    );
-                    return;
-                }
-                for spec in matching {
+                for spec in STARTER_TEMPLATES {
                     if show_template_row(ui, spec).clicked() {
                         *action = EmptyStateAction::CreateFromTemplate(spec.id);
                     }

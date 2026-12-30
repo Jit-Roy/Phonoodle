@@ -85,6 +85,23 @@ pub enum DeviceFilter {
     Virtual,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkflowFilter {
+    Open,
+    Saved,
+}
+
+#[derive(Clone, Debug)]
+pub struct OpenWorkflowSummary {
+    pub index: usize,
+    pub title: String,
+    pub file_path: Option<PathBuf>,
+    pub node_count: usize,
+    pub dirty: bool,
+    pub running: bool,
+    pub is_active: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct PaletteDragPayload {
     pub node_type: NodeType,
@@ -180,6 +197,15 @@ pub struct PaletteStateMut<'a> {
     pub apps_audio_only: &'a mut bool,
     pub cached_devices: &'a [DeviceInfo],
     pub cached_processes: &'a [ProcessInfo],
+}
+
+/// Summary of workflows, templates, & filters passed into the Workflows/Templates sidebar tabs.
+pub struct WorkflowPaletteContext<'a> {
+    pub filter_text: &'a mut String,
+    pub filter: &'a mut Option<WorkflowFilter>,
+    pub template_filter_text: &'a mut String,
+    pub open_tabs: &'a [OpenWorkflowSummary],
+    pub recent_paths: &'a [String],
 }
 
 /// Standalone palette filter & catalog cache used when no workflow tab is open.
@@ -815,7 +841,7 @@ fn estimate_node_size_inner(node: &NodeModel, collapsed: bool, has_warning: bool
 }
 
 #[must_use]
-pub fn load_initial_studio_state() -> (Vec<WorkflowTabState>, usize, UiStateCache) {
+pub fn load_initial_studio_state() -> (Vec<WorkflowTabState>, usize, Vec<String>, UiStateCache) {
     let cache = load_workspace_cache(&default_cache_path()).unwrap_or_default();
     let mut tabs: Vec<WorkflowTabState> = cache
         .tabs
@@ -826,13 +852,19 @@ pub fn load_initial_studio_state() -> (Vec<WorkflowTabState>, usize, UiStateCach
         tabs.push(WorkflowTabState::new("Untitled Workflow"));
     }
     let active = cache.active_tab_index.min(tabs.len().saturating_sub(1));
-    (tabs, active, cache.ui)
+    (tabs, active, cache.recent_workflows, cache.ui)
 }
 
-pub fn persist_studio_state(tabs: &[WorkflowTabState], active_tab: usize, ui_state: &UiStateCache) {
+pub fn persist_studio_state(
+    tabs: &[WorkflowTabState],
+    active_tab: usize,
+    recent_workflows: &[String],
+    ui_state: &UiStateCache,
+) {
     let cache = WorkspaceCache {
         active_tab_index: active_tab.min(tabs.len().saturating_sub(1)),
         tabs: tabs.iter().map(WorkflowTabState::to_cache).collect(),
+        recent_workflows: recent_workflows.to_vec(),
         ui: ui_state.clone(),
     };
     let _ = save_workspace_cache(&default_cache_path(), &cache);

@@ -8,6 +8,8 @@ pub enum UiIcon {
     ActivityApps,
     ActivityDevices,
     ActivityNodes,
+    ActivityTemplates,
+    ActivityWorkflows,
     CenterOrigin,
     ChevronDown,
     ChevronUp,
@@ -48,6 +50,12 @@ pub const fn ui_icon_source(icon: UiIcon) -> ImageSource<'static> {
         UiIcon::ActivityApps => egui::include_image!("../../assets/icons/ui/activity_apps.svg"),
         UiIcon::ActivityDevices => egui::include_image!("../../assets/icons/ui/activity_devices.svg"),
         UiIcon::ActivityNodes => egui::include_image!("../../assets/icons/ui/activity_nodes.svg"),
+        UiIcon::ActivityTemplates => {
+            egui::include_image!("../../assets/icons/ui/activity_templates.svg")
+        }
+        UiIcon::ActivityWorkflows => {
+            egui::include_image!("../../assets/icons/ui/activity_workflows.svg")
+        }
         UiIcon::CenterOrigin => egui::include_image!("../../assets/icons/ui/center_origin.svg"),
         UiIcon::ChevronDown => egui::include_image!("../../assets/icons/ui/chevron_down.svg"),
         UiIcon::ChevronUp => egui::include_image!("../../assets/icons/ui/chevron_up.svg"),

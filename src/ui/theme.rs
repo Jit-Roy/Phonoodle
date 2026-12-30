@@ -246,16 +246,16 @@ pub fn studio_checkbox(
     font_sz: f32,
     scale: f32,
 ) -> Response {
-    let scale = scale.clamp(0.65, 1.5);
-    let box_sz = 12.0 * scale;
-    let gap = 6.0 * scale;
+    let scale = scale.clamp(0.15, 2.5);
+    let box_sz = (12.0 * scale).max(3.0);
+    let gap = (6.0 * scale).max(1.5);
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         egui::FontId::proportional(font_sz),
         TEXT_SECONDARY,
     );
-    let total_w = (box_sz + gap + galley.size().x + 2.0).max(box_sz + 8.0);
-    let total_h = (16.0 * scale).max(galley.size().y + 2.0);
+    let total_w = (box_sz + gap + galley.size().x + 2.0 * scale).max(box_sz + 4.0 * scale);
+    let total_h = (16.0 * scale).max(galley.size().y);
     let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click());
 
     if resp.clicked() {
@@ -283,11 +283,12 @@ pub fn studio_checkbox(
             },
         )
     };
+    let box_cr = (3.0 * scale).round().clamp(1.0, 4.0) as u8;
     ui.painter()
-        .rect_filled(ind_rect, CornerRadius::same(3), fill);
+        .rect_filled(ind_rect, CornerRadius::same(box_cr), fill);
     ui.painter().rect_stroke(
         ind_rect,
-        CornerRadius::same(3),
+        CornerRadius::same(box_cr),
         Stroke::new(1.0, border_col),
         egui::StrokeKind::Inside,
     );
@@ -297,11 +298,11 @@ pub fn studio_checkbox(
         let p2 = Pos2::new(ind_rect.left() + box_sz * 0.79, ind_rect.top() + box_sz * 0.28);
         ui.painter().line_segment(
             [p0, p1],
-            Stroke::new((1.8 * scale).max(1.3), Color32::WHITE),
+            Stroke::new((1.8 * scale).max(0.9), Color32::WHITE),
         );
         ui.painter().line_segment(
             [p1, p2],
-            Stroke::new((1.8 * scale).max(1.3), Color32::WHITE),
+            Stroke::new((1.8 * scale).max(0.9), Color32::WHITE),
         );
     }
     let text_col = if hovered { TEXT_PRIMARY } else { TEXT_SECONDARY };
@@ -330,14 +331,14 @@ pub fn studio_slider(
     width: f32,
     scale: f32,
 ) -> Response {
-    let scale = scale.clamp(0.65, 1.5);
-    let h = 16.0 * scale;
+    let scale = scale.clamp(0.15, 2.5);
+    let h = (16.0 * scale).max(4.0);
     let (rect, mut resp) =
-        ui.allocate_exact_size(Vec2::new(width.max(36.0), h), Sense::click_and_drag());
+        ui.allocate_exact_size(Vec2::new(width.max(12.0 * scale), h), Sense::click_and_drag());
     let span = (max - min).max(1e-6);
-    let r_handle = (5.0 * scale).clamp(3.0, 8.0);
+    let r_handle = (5.0 * scale).clamp(1.6, 8.0);
     let track_left = rect.left() + r_handle;
-    let track_right = (rect.right() - r_handle).max(track_left + 4.0);
+    let track_right = (rect.right() - r_handle).max(track_left + 2.0);
     let track_w = track_right - track_left;
 
     if (resp.clicked() || resp.dragged())
@@ -353,7 +354,7 @@ pub fn studio_slider(
 
     let frac = ((*value - min) / span).clamp(0.0, 1.0);
     let cy = rect.center().y;
-    let groove_h = (3.5 * scale).clamp(2.2, 5.5);
+    let groove_h = (3.5 * scale).clamp(1.2, 5.5);
     let groove_rect = Rect::from_min_max(
         Pos2::new(track_left, cy - groove_h * 0.5),
         Pos2::new(track_right, cy + groove_h * 0.5),
@@ -643,9 +644,10 @@ pub fn studio_combo_box(
     font_sz: f32,
     scale: f32,
 ) -> Option<usize> {
-    let scale = scale.clamp(0.65, 1.5);
-    let btn_h = (19.0 * scale).clamp(14.0, 28.0);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width.max(48.0), btn_h), Sense::click());
+    let scale = scale.clamp(0.15, 2.5);
+    let btn_h = (19.0 * scale).clamp(5.0, 28.0);
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(width.max(16.0 * scale), btn_h), Sense::click());
     let popup_id = egui::Popup::default_response_id(&resp);
     let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
 
@@ -660,16 +662,17 @@ pub fn studio_combo_box(
     } else {
         WIDGET_OUTLINE
     };
+    let cr = (5.0 * scale).round().clamp(1.0, 5.0) as u8;
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(5), BG_WIDGET);
+        .rect_filled(rect, CornerRadius::same(cr), BG_WIDGET);
     ui.painter().rect_stroke(
         rect,
-        CornerRadius::same(5),
+        CornerRadius::same(cr),
         Stroke::new(1.0, border_col),
         egui::StrokeKind::Inside,
     );
 
-    let chevron_sz = (10.5 * scale).clamp(8.0, 15.0);
+    let chevron_sz = (10.5 * scale).clamp(3.5, 15.0);
     let chev_rect = Rect::from_center_size(
         Pos2::new(rect.right() - 9.5 * scale, rect.center().y),
         Vec2::splat(chevron_sz),
@@ -677,8 +680,8 @@ pub fn studio_combo_box(
     ui_icon_image(UiIcon::ChevronDown, chevron_sz).paint_at(ui, chev_rect);
 
     let label_rect = Rect::from_min_max(
-        Pos2::new(rect.left() + 7.0 * scale, rect.top() + 1.0),
-        Pos2::new(chev_rect.left() - 3.5 * scale, rect.bottom() - 1.0),
+        Pos2::new(rect.left() + 7.0 * scale, rect.top() + 0.5),
+        Pos2::new((chev_rect.left() - 3.5 * scale).max(rect.left() + 7.0 * scale + 4.0), rect.bottom() - 0.5),
     );
     let (galley, combo_truncated) = layout_elided_line(
         ui,

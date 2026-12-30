@@ -24,7 +24,7 @@ pub(super) fn draw_node_body_controls(
     snapshot: &NodeModel,
 ) {
     let z = tab.view.zoom;
-    if z < 0.45 {
+    if z < 0.20 {
         return;
     }
     let spec = snapshot.node_type.spec();
@@ -35,12 +35,12 @@ pub(super) fn draw_node_body_controls(
         5.0 + port_rows as f32 * NODE_PORT_ROW_HEIGHT
     };
     let body_top = node_rect.min.y + header_h + port_h * z;
-    let pad = (8.5 * z).clamp(4.5, 11.0);
+    let pad = (8.5 * z).clamp(1.5, 14.0);
     let body_rect = Rect::from_min_max(
         Pos2::new(node_rect.min.x + pad, body_top),
-        Pos2::new(node_rect.max.x - pad, node_rect.max.y - 5.0 * z),
+        Pos2::new(node_rect.max.x - pad, node_rect.max.y - 4.0 * z),
     );
-    if !canvas_rect.intersects(body_rect) || body_rect.height() < 14.0 {
+    if !canvas_rect.intersects(body_rect) || body_rect.height() < 4.0 {
         return;
     }
 
@@ -50,9 +50,10 @@ pub(super) fn draw_node_body_controls(
             .id_salt(("node_body", snapshot.id)),
     );
     body_ui.set_clip_rect(body_rect.intersect(canvas_rect));
-    body_ui.spacing_mut().item_spacing = Vec2::new((4.5 * z).clamp(2.5, 10.0), (3.5 * z).clamp(2.0, 8.0));
-    body_ui.spacing_mut().button_padding = Vec2::new((5.0 * z).clamp(2.5, 12.0), (2.5 * z).clamp(1.5, 7.0));
-    let font_sz = (9.5 * z).clamp(6.5, 24.0);
+    body_ui.spacing_mut().item_spacing = Vec2::new((4.5 * z).clamp(1.0, 10.0), (3.5 * z).clamp(0.8, 8.0));
+    body_ui.spacing_mut().button_padding = Vec2::new((5.0 * z).clamp(1.0, 12.0), (2.5 * z).clamp(0.5, 7.0));
+    body_ui.spacing_mut().interact_size = Vec2::new((24.0 * z).max(4.0), (14.0 * z).max(3.0));
+    let font_sz = (9.5 * z).clamp(2.5, 24.0);
 
     let nid = snapshot.id;
     if node_needs_device_selector(snapshot.node_type) {
@@ -93,7 +94,7 @@ pub(super) fn draw_node_body_controls(
 }
 
 fn fixed_row_label(ui: &mut Ui, text: &str, w: f32, font_sz: f32, align: Align) {
-    ui.allocate_ui_with_layout(Vec2::new(w, (font_sz * 1.6).max(14.0)), egui::Layout::left_to_right(Align::Center), |ui| {
+    ui.allocate_ui_with_layout(Vec2::new(w, (font_sz * 1.55).max(3.0)), egui::Layout::left_to_right(Align::Center), |ui| {
         if align == Align::Max {
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 ui.add(
@@ -126,8 +127,9 @@ fn render_device_selector(
         .map_or_else(|| "<Unassigned>".to_owned(), |e| e.label.clone());
     let labels: Vec<String> = entries.iter().map(|e| e.label.clone()).collect();
 
-    let lbl_w = 40.0 * zoom.clamp(0.65, 1.5);
-    let combo_w = (ui.available_width() - lbl_w - 5.0 * zoom).max(48.0);
+    let sc = zoom.clamp(0.15, 2.5);
+    let lbl_w = 40.0 * sc;
+    let combo_w = (ui.available_width() - lbl_w - 5.0 * sc).max(16.0 * sc);
     let fkey = format!("dev_{}", snapshot.id);
     let mut filter_buf = tab.combo_filters.remove(&fkey).unwrap_or_default();
     let mut chosen_idx = None;
@@ -201,8 +203,9 @@ fn render_process_selector(
         .map_or_else(|| "<Select running process...>".to_owned(), |e| e.label.clone());
     let labels: Vec<String> = entries.iter().map(|e| e.label.clone()).collect();
 
-    let lbl_w = 26.0 * zoom.clamp(0.65, 1.5);
-    let combo_w = (ui.available_width() - lbl_w - 5.0 * zoom).max(48.0);
+    let sc = zoom.clamp(0.15, 2.5);
+    let lbl_w = 26.0 * sc;
+    let combo_w = (ui.available_width() - lbl_w - 5.0 * sc).max(16.0 * sc);
     let fkey = format!("proc_{}", snapshot.id);
     let mut filter_buf = tab.combo_filters.remove(&fkey).unwrap_or_default();
     let mut chosen_idx = None;
@@ -252,7 +255,7 @@ fn render_player_controls(
     font_sz: f32,
     zoom: f32,
 ) {
-    let sc = zoom.clamp(0.65, 1.5);
+    let sc = zoom.clamp(0.15, 2.5);
     let mut new_path: Option<String> = None;
     let has_file = !snapshot.file_path.trim().is_empty();
     let file_name = std::path::Path::new(&snapshot.file_path)
@@ -266,7 +269,7 @@ fn render_player_controls(
     let browse_sz = Vec2::new(22.0 * sc, 20.0 * sc);
     ui.horizontal(|ui| {
         fixed_row_label(ui, "File", lbl_w, font_sz, Align::Min);
-        let box_w = (row_w - lbl_w - browse_sz.x - 10.0 * sc).max(44.0);
+        let box_w = (row_w - lbl_w - browse_sz.x - 10.0 * sc).max(16.0 * sc);
         ui.allocate_ui_with_layout(
             Vec2::new(box_w, 19.0 * sc),
             egui::Layout::left_to_right(Align::Center),
@@ -274,14 +277,14 @@ fn render_player_controls(
                 Frame::NONE
                     .fill(BG_WIDGET)
                     .stroke(Stroke::new(1.0, BORDER_STRONG))
-                    .corner_radius(CornerRadius::same(5))
-                    .inner_margin(Margin::symmetric((5.0 * sc) as i8, (2.5 * sc) as i8))
+                    .corner_radius(CornerRadius::same((5.0 * sc).round().clamp(1.0, 5.0) as u8))
+                    .inner_margin(Margin::symmetric((5.0 * sc).round() as i8, (2.5 * sc).round() as i8))
                     .show(ui, |ui| {
-                        ui.set_width((box_w - 12.0 * sc).max(28.0));
+                        ui.set_width((box_w - 12.0 * sc).max(10.0 * sc));
                         studio_truncated_label(
                             ui,
                             file_name,
-                            egui::FontId::proportional((9.0 * zoom).clamp(6.5, 20.0)),
+                            egui::FontId::proportional((9.0 * zoom).clamp(2.5, 20.0)),
                             if has_file { TEXT_INPUT } else { TEXT_MUTED },
                             Some(if has_file { snapshot.file_path.as_str() } else { file_name }),
                             has_file,
@@ -304,7 +307,7 @@ fn render_player_controls(
                 corner: 5,
                 enabled: true,
             },
-            ui_icon_image(UiIcon::Folder, (12.0 * zoom).clamp(8.0, 20.0)),
+            ui_icon_image(UiIcon::Folder, (12.0 * zoom).clamp(3.5, 20.0)),
         )
         .on_hover_text("Browse audio file (.wav, .mp3, .flac, etc.)")
         .clicked()
@@ -325,7 +328,7 @@ fn render_player_controls(
     }
 
     let status = tab.player_statuses.get(&snapshot.id).cloned().unwrap_or_default();
-    let icon_sz = (10.0 * zoom).clamp(7.0, 18.0);
+    let icon_sz = (10.0 * zoom).clamp(3.0, 18.0);
     ui.horizontal(|ui| {
         let play_idle = if status.playing { ACCENT_AMBER_HOVER } else { ACCENT_AMBER };
         let play_hover = if status.playing {
@@ -455,7 +458,7 @@ fn render_player_controls(
             ("Ready".to_owned(), Color32::from_rgb(0x9E, 0x98, 0x90))
         };
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            let lbl = ui.label(RichText::new(st_text).size((9.0 * zoom).clamp(6.5, 20.0)).color(st_col));
+            let lbl = ui.label(RichText::new(st_text).size((9.0 * zoom).clamp(2.5, 20.0)).color(st_col));
             if let Some(err) = status.last_error.as_deref().filter(|e| !e.is_empty()) {
                 lbl.on_hover_text(err);
             }
@@ -470,7 +473,7 @@ fn render_recording_controls(
     font_sz: f32,
     zoom: f32,
 ) {
-    let sc = zoom.clamp(0.65, 1.5);
+    let sc = zoom.clamp(0.15, 2.5);
     let mut path_buf = tab
         .recording_path_bufs
         .remove(&snapshot.id)
@@ -482,8 +485,9 @@ fn render_recording_controls(
         let mut te = ui.add(
             TextEdit::singleline(&mut path_buf)
                 .hint_text("recording.wav...")
+                .margin(Margin::symmetric((4.0 * sc).round() as i8, (2.0 * sc).round() as i8))
                 .font(egui::FontId::proportional(font_sz))
-                .desired_width((ui.available_width() - btn_w - 5.0 * sc).max(52.0)),
+                .desired_width((ui.available_width() - btn_w - 5.0 * sc).max(18.0 * sc)),
         );
         keep_editing = te.has_focus();
         if !keep_editing && !snapshot.file_path.trim().is_empty() {
@@ -540,11 +544,11 @@ fn render_volume_control(
     font_sz: f32,
     zoom: f32,
 ) {
-    let sc = zoom.clamp(0.65, 1.5);
+    let sc = zoom.clamp(0.15, 2.5);
     let mut pct = (initial * 100.0).round();
     let lbl_w = 38.0 * sc;
     let val_w = 30.0 * sc;
-    let sw = (ui.available_width() - lbl_w - val_w - 12.0 * sc).max(36.0);
+    let sw = (ui.available_width() - lbl_w - val_w - 12.0 * sc).max(12.0 * sc);
     let slider_resp = ui
         .horizontal(|ui| {
             fixed_row_label(ui, "Volume", lbl_w, font_sz, Align::Min);
@@ -589,11 +593,11 @@ fn render_gain_control(
     font_sz: f32,
     zoom: f32,
 ) {
-    let sc = zoom.clamp(0.65, 1.5);
+    let sc = zoom.clamp(0.15, 2.5);
     let mut gain = initial_db;
     let lbl_w = 30.0 * sc;
     let val_w = 40.0 * sc;
-    let sw = (ui.available_width() - lbl_w - val_w - 12.0 * sc).max(36.0);
+    let sw = (ui.available_width() - lbl_w - val_w - 12.0 * sc).max(12.0 * sc);
     let slider_resp = ui
         .horizontal(|ui| {
             fixed_row_label(ui, "Gain", lbl_w, font_sz, Align::Min);
@@ -659,8 +663,9 @@ fn render_channel_map_controls(
 ) {
     let options = [(0, "0 (Left)"), (1, "1 (Right)")];
     let labels: Vec<String> = options.iter().map(|(_, s)| (*s).to_owned()).collect();
-    let lbl_w = 42.0 * zoom.clamp(0.65, 1.5);
-    let combo_w = (ui.available_width() - lbl_w - 5.0 * zoom).max(48.0);
+    let sc = zoom.clamp(0.15, 2.5);
+    let lbl_w = 42.0 * sc;
+    let combo_w = (ui.available_width() - lbl_w - 5.0 * sc).max(16.0 * sc);
     for (ch_idx, label) in [(0, "Left <-"), (1, "Right <-")] {
         let cur = snapshot.channel_map[ch_idx];
         let sel_idx = options.iter().position(|(v, _)| *v == cur);
@@ -711,15 +716,15 @@ fn render_eq_controls(
     font_sz: f32,
     zoom: f32,
 ) {
-    let sc = zoom.clamp(0.65, 1.5);
+    let sc = zoom.clamp(0.15, 2.5);
     ui.label(
         RichText::new("Band Gains (-12 to +12 dB)")
-            .size((9.0 * zoom).clamp(6.5, 20.0))
+            .size((9.0 * zoom).clamp(2.5, 20.0))
             .color(Color32::from_rgb(0x99, 0x99, 0x99)),
     );
     let lbl_w = 56.0 * sc;
     let val_w = 42.0 * sc;
-    let sw = (ui.available_width() - lbl_w - val_w - 12.0 * sc).max(34.0);
+    let sw = (ui.available_width() - lbl_w - val_w - 12.0 * sc).max(12.0 * sc);
     for (band, label) in EQ_BAND_LABELS.iter().enumerate() {
         ui.horizontal(|ui| {
             fixed_row_label(ui, label, lbl_w, font_sz, Align::Min);

@@ -142,6 +142,7 @@ fn device_combo_filtering_and_workspace_cache_defaults() {
     let cache = WorkspaceCache {
         active_tab_index: 0,
         tabs: Vec::new(),
+        recent_workflows: Vec::new(),
         ui,
     };
     let roundtrip: WorkspaceCache =

@@ -122,6 +122,8 @@ pub struct WorkspaceCache {
     #[serde(default)]
     pub tabs: Vec<WorkflowTabCache>,
     #[serde(default)]
+    pub recent_workflows: Vec<String>,
+    #[serde(default)]
     pub ui: UiStateCache,
 }
 
