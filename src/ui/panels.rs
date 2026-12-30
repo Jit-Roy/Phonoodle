@@ -205,7 +205,7 @@ pub fn show_palette_panel(
             Frame::NONE
                 .inner_margin(Margin {
                     left: 8,
-                    right: 8,
+                    right: 6,
                     top: 2,
                     bottom: 4,
                 })
@@ -293,22 +293,22 @@ fn show_search_box_row(
     Frame::NONE
         .fill(Color32::from_rgb(0x16, 0x15, 0x14))
         .stroke(Stroke::new(1.0, BORDER_STRONG))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(10, 3))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.allocate_ui_with_layout(
-                Vec2::new((w - 22.0).max(60.0), 18.0),
+                Vec2::new((w - 22.0).max(60.0), 20.0),
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.add(ui_icon_image(UiIcon::Search, 13.0));
+                    ui.add(ui_icon_image(UiIcon::Search, 13.5));
                     ui.add(
                         TextEdit::singleline(query)
                             .hint_text(hint)
                             .frame(Frame::NONE)
                             .margin(Margin::ZERO)
                             .align(egui::Align2::LEFT_CENTER)
-                            .font(egui::FontId::proportional(11.5))
+                            .font(egui::FontId::proportional(12.0))
                             .text_color(TEXT_INPUT)
                             .desired_width(ui.available_width()),
                     );
@@ -327,7 +327,7 @@ fn show_palette_search_filter_row<T: Copy + PartialEq>(
     options: &[(T, &str)],
 ) {
     ui.allocate_ui_with_layout(
-        Vec2::new(ui.available_width(), 26.0),
+        Vec2::new(ui.available_width(), 30.0),
         Layout::right_to_left(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -348,11 +348,11 @@ fn show_palette_search_filter_row<T: Copy + PartialEq>(
                     idle_fg: TEXT_SECONDARY,
                     hover_fg: TEXT_PRIMARY,
                     padding: Vec2::ZERO,
-                    min_size: Vec2::splat(24.0),
+                    min_size: Vec2::splat(28.0),
                     corner: 6,
                     enabled: true,
                 },
-                ui_icon_image(UiIcon::FilterFunnel, 13.0),
+                ui_icon_image(UiIcon::FilterFunnel, 13.5),
             )
             .on_hover_text(tip);
 

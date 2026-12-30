@@ -74,7 +74,7 @@ const fn default_true() -> bool {
     true
 }
 const fn default_palette_w() -> f32 {
-    260.0
+    240.0
 }
 const fn default_terminal_h() -> f32 {
     210.0

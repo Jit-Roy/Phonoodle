@@ -890,7 +890,7 @@ impl PhonoodleApp {
 
         if self.ui_state.palette_visible {
             let panel_resp = Panel::left("phonoodle_palette")
-                .exact_size(260.0)
+                .exact_size(240.0)
                 .resizable(false)
                 .show_separator_line(false)
                 .frame(Frame::NONE.fill(BG_WINDOW).inner_margin(Margin::ZERO))
