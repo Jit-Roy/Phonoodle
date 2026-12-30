@@ -142,6 +142,55 @@ pub fn default_cache_path() -> PathBuf {
     default_cache_dir().join("workspace_cache.json")
 }
 
+#[must_use]
+pub fn default_workflows_dir() -> PathBuf {
+    default_cache_dir().join("workflows")
+}
+
+/// Lists saved workflow files (`.json`, `.aflow`, `.afgraph`) stored in [`default_workflows_dir`]
+/// merged with any additional existing recent file paths, deduplicated by canonical/lowercase path.
+#[must_use]
+pub fn discover_saved_workflows(dir: &Path, extra_paths: &[String]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push_if_valid = |p: PathBuf| {
+        if !p.is_file() {
+            return;
+        }
+        let ok_ext = p
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "json" | "aflow" | "afgraph"));
+        if !ok_ext {
+            return;
+        }
+        let key = p.to_string_lossy().to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(p);
+        }
+    };
+
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut dir_files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        dir_files.sort_by(|a, b| {
+            let ta = std::fs::metadata(a).and_then(|m| m.modified()).ok();
+            let tb = std::fs::metadata(b).and_then(|m| m.modified()).ok();
+            tb.cmp(&ta).then_with(|| a.file_name().cmp(&b.file_name()))
+        });
+        for p in dir_files {
+            push_if_valid(p);
+        }
+    }
+
+    for raw in extra_paths {
+        push_if_valid(PathBuf::from(raw));
+    }
+    out
+}
+
 pub fn load_workspace_cache(path: &Path) -> Result<WorkspaceCache, ModelError> {
     let text = std::fs::read_to_string(path)?;
     let val: serde_json::Value = serde_json::from_str(&text)?;

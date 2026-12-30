@@ -149,4 +149,21 @@ fn device_combo_filtering_and_workspace_cache_defaults() {
         serde_json::from_str(&serde_json::to_string(&cache).expect("ser")).expect("de");
     assert_eq!(roundtrip.active_tab_index, 0);
     assert!((roundtrip.ui.ui_zoom_factor - 1.25).abs() < 1e-4);
+
+    let dir = std::env::temp_dir().join("phonoodle_wf_storage_test");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let p1 = dir.join("studio_chain.json");
+    let p2 = dir.join("voice.aflow");
+    let ignored = dir.join("notes.txt");
+    std::fs::write(&p1, "{}").expect("w1");
+    std::fs::write(&p2, "{}").expect("w2");
+    std::fs::write(&ignored, "ignore").expect("w3");
+
+    let extra = vec![p1.to_string_lossy().into_owned()];
+    let found = phonoodle::core::discover_saved_workflows(&dir, &extra);
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().any(|p| p == &p1));
+    assert!(found.iter().any(|p| p == &p2));
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -8,7 +8,8 @@ pub mod project;
 
 pub use cache::{
     UiStateCache, ViewStateCache, WorkflowTabCache, WorkspaceCache, default_cache_dir,
-    default_cache_path, load_workspace_cache, save_workspace_cache,
+    default_cache_path, default_workflows_dir, discover_saved_workflows, load_workspace_cache,
+    save_workspace_cache,
 };
 pub use catalog::{
     ComboDeviceEntry, ComboProcessEntry, EQ_BAND_LABELS, VIRTUAL_DRIVER_MISSING_TEXT,

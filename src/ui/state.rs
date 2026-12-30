@@ -85,23 +85,6 @@ pub enum DeviceFilter {
     Virtual,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkflowFilter {
-    Open,
-    Saved,
-}
-
-#[derive(Clone, Debug)]
-pub struct OpenWorkflowSummary {
-    pub index: usize,
-    pub title: String,
-    pub file_path: Option<PathBuf>,
-    pub node_count: usize,
-    pub dirty: bool,
-    pub running: bool,
-    pub is_active: bool,
-}
-
 #[derive(Clone, Debug)]
 pub struct PaletteDragPayload {
     pub node_type: NodeType,
@@ -199,13 +182,11 @@ pub struct PaletteStateMut<'a> {
     pub cached_processes: &'a [ProcessInfo],
 }
 
-/// Summary of workflows, templates, & filters passed into the Workflows/Templates sidebar tabs.
+/// Summary of saved workflows, template filter, & search text passed into sidebar tabs.
 pub struct WorkflowPaletteContext<'a> {
     pub filter_text: &'a mut String,
-    pub filter: &'a mut Option<WorkflowFilter>,
     pub template_filter_text: &'a mut String,
-    pub open_tabs: &'a [OpenWorkflowSummary],
-    pub recent_paths: &'a [String],
+    pub saved_paths: &'a [PathBuf],
 }
 
 /// Standalone palette filter & catalog cache used when no workflow tab is open.

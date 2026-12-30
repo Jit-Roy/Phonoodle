@@ -15,7 +15,9 @@ use egui::{
     Align, CentralPanel, Color32, CornerRadius, Frame, Key, Layout, Margin, Modifiers, Order,
     Panel, Pos2, RichText, Sense, Stroke, Vec2, ViewportCommand,
 };
-use crate::core::{ConnectionModel, UiStateCache};
+use crate::core::{
+    ConnectionModel, UiStateCache, default_workflows_dir, discover_saved_workflows,
+};
 use web_time::{Duration, Instant};
 
 use crate::ui::canvas::show_patchbay_canvas;
@@ -28,8 +30,8 @@ use crate::ui::panels::{
     show_activity_bar, show_palette_panel, show_status_bar, show_terminal_panel,
 };
 use crate::ui::state::{
-    ClipboardData, IdlePaletteState, OpenWorkflowSummary, PaletteDragPayload, WorkflowFilter,
-    WorkflowPaletteContext, WorkflowTabState, load_initial_studio_state, persist_studio_state,
+    ClipboardData, IdlePaletteState, PaletteDragPayload, WorkflowPaletteContext,
+    WorkflowTabState, load_initial_studio_state, persist_studio_state,
 };
 use crate::ui::theme::{
     ACCENT_AMBER, ACCENT_AMBER_HOVER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED,
@@ -55,8 +57,8 @@ pub struct PhonoodleApp {
     startup_frames: u8,
     idle_palette: IdlePaletteState,
     recent_workflows: Vec<String>,
+    saved_workflows: Vec<PathBuf>,
     workflow_filter_text: String,
-    workflow_filter: Option<WorkflowFilter>,
     template_filter_text: String,
     empty_search_query: String,
     empty_search_selected_idx: usize,
@@ -82,7 +84,7 @@ impl PhonoodleApp {
     ) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         apply_studio_theme(&cc.egui_ctx);
-        let mut app = Self::new_with_initial_state(load_initial_studio_state());
+        let mut app = Self::new_with_initial_state(load_initial_studio_state(), true);
         cc.egui_ctx
             .set_zoom_factor(app.ui_state.ui_zoom_factor.clamp(0.5, 2.5));
         if let Some(path) = startup_path
@@ -104,11 +106,12 @@ impl PhonoodleApp {
         ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
         apply_studio_theme(ctx);
         let tab = WorkflowTabState::new("Untitled Workflow");
-        Self::new_with_initial_state((vec![tab], 0, Vec::new(), UiStateCache::default()))
+        Self::new_with_initial_state((vec![tab], 0, Vec::new(), UiStateCache::default()), false)
     }
 
     fn new_with_initial_state(
         initial: (Vec<WorkflowTabState>, usize, Vec<String>, UiStateCache),
+        scan_disk: bool,
     ) -> Self {
         let (tabs, active_tab, recent_workflows, ui_state) = initial;
         let idle_palette = tabs
@@ -119,6 +122,11 @@ impl PhonoodleApp {
                 cached_processes: t.cached_processes.clone(),
                 ..IdlePaletteState::default()
             });
+        let saved_workflows = if scan_disk {
+            discover_saved_workflows(&default_workflows_dir(), &recent_workflows)
+        } else {
+            Vec::new()
+        };
         Self {
             tabs,
             active_tab,
@@ -135,8 +143,8 @@ impl PhonoodleApp {
             startup_frames: 0,
             idle_palette,
             recent_workflows,
+            saved_workflows,
             workflow_filter_text: String::new(),
-            workflow_filter: None,
             template_filter_text: String::new(),
             empty_search_query: String::new(),
             empty_search_selected_idx: 0,
@@ -150,11 +158,17 @@ impl PhonoodleApp {
         }
     }
 
+    fn refresh_saved_workflows(&mut self) {
+        self.saved_workflows =
+            discover_saved_workflows(&default_workflows_dir(), &self.recent_workflows);
+    }
+
     fn record_recent_workflow(&mut self, path: &std::path::Path) {
         let s = path.to_string_lossy().into_owned();
         self.recent_workflows.retain(|p| p != &s);
         self.recent_workflows.insert(0, s);
         self.recent_workflows.truncate(20);
+        self.refresh_saved_workflows();
     }
 
     fn current_tab(&self) -> Option<&WorkflowTabState> {
@@ -485,6 +499,7 @@ impl PhonoodleApp {
         if clean.is_empty() || clean == tab.title {
             return;
         }
+        let mut renamed_target: Option<PathBuf> = None;
         if let Some(cur_path) = tab.file_path.clone() {
             let ext = cur_path
                 .extension()
@@ -505,10 +520,14 @@ impl PhonoodleApp {
                     self.set_toast(format!("Failed to rename file: {err}"));
                     return;
                 }
-                tab.file_path = Some(target);
+                tab.file_path = Some(target.clone());
+                renamed_target = Some(target);
             }
         }
         tab.title = clean;
+        if let Some(target) = renamed_target {
+            self.record_recent_workflow(&target);
+        }
         self.mark_cache_dirty();
     }
 
@@ -564,7 +583,10 @@ impl PhonoodleApp {
     }
 
     fn open_file_dialog(&mut self) {
+        let dir = default_workflows_dir();
+        let _ = std::fs::create_dir_all(&dir);
         let Some(path) = rfd::FileDialog::new()
+            .set_directory(&dir)
             .add_filter("Phonoodle Workflow", &["json", "aflow", "afgraph"])
             .pick_file()
         else {
@@ -581,11 +603,14 @@ impl PhonoodleApp {
     }
 
     fn save_tab_as(&mut self, idx: usize) -> bool {
+        let dir = default_workflows_dir();
+        let _ = std::fs::create_dir_all(&dir);
         let default_name = self
             .tabs
             .get(idx)
             .map_or_else(|| "workflow.json".to_owned(), |t| format!("{}.json", t.title));
         let Some(path) = rfd::FileDialog::new()
+            .set_directory(&dir)
             .add_filter("Phonoodle Workflow", &["json", "aflow", "afgraph"])
             .set_file_name(default_name)
             .save_file()
@@ -1047,21 +1072,7 @@ impl PhonoodleApp {
         }
 
         if self.ui_state.palette_visible {
-            let open_summaries: Vec<OpenWorkflowSummary> = self
-                .tabs
-                .iter()
-                .enumerate()
-                .map(|(idx, t)| OpenWorkflowSummary {
-                    index: idx,
-                    title: t.title.clone(),
-                    file_path: t.file_path.clone(),
-                    node_count: t.project.nodes.len(),
-                    dirty: t.dirty,
-                    running: t.stats.running,
-                    is_active: idx == self.active_tab,
-                })
-                .collect();
-            let recent_paths = self.recent_workflows.clone();
+            let saved_paths = self.saved_workflows.clone();
             let panel_resp = Panel::left("phonoodle_palette")
                 .exact_size(240.0)
                 .resizable(false)
@@ -1075,10 +1086,8 @@ impl PhonoodleApp {
                     };
                     let wf_ctx = WorkflowPaletteContext {
                         filter_text: &mut self.workflow_filter_text,
-                        filter: &mut self.workflow_filter,
                         template_filter_text: &mut self.template_filter_text,
-                        open_tabs: &open_summaries,
-                        recent_paths: &recent_paths,
+                        saved_paths: &saved_paths,
                     };
                     let act = show_palette_panel(
                         ui,
@@ -1098,12 +1107,6 @@ impl PhonoodleApp {
             let act = panel_resp.inner;
             if act.close_palette {
                 self.ui_state.palette_visible = false;
-                self.mark_cache_dirty();
-            }
-            if let Some(tab_idx) = act.switch_tab
-                && tab_idx < self.tabs.len()
-            {
-                self.active_tab = tab_idx;
                 self.mark_cache_dirty();
             }
             if let Some(wf_path) = act.open_workflow_path {
@@ -1338,13 +1341,18 @@ impl PhonoodleApp {
                 self.ui_state.ui_zoom_factor = cur_ui_zoom;
                 self.mark_cache_dirty();
             }
+            let saved_list: Vec<String> = self
+                .saved_workflows
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
             let (empty_action, empty_rect) = CentralPanel::no_frame()
                 .show(ui, |ui| {
                     show_empty_workspace(
                         ui,
                         &mut self.empty_search_query,
                         &mut self.empty_search_selected_idx,
-                        &self.recent_workflows,
+                        &saved_list,
                     )
                 })
                 .inner;

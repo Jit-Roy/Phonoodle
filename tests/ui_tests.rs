@@ -1704,8 +1704,9 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
     // Activity Bar "Workflows" and "Templates" open separate dedicated sidebar panels
     click_activity_item(&mut harness, "Workflows");
     assert_eq!(harness.state().ui_state.palette_tab, 3);
-    assert!(has_label(&harness, "Filter Workflows: All"));
-    assert!(has_label(&harness, "No workflows open or saved yet"));
+    assert!(!has_label(&harness, "Filter Workflows: All"));
+    assert!(!has_label(&harness, "OPEN WORKFLOWS"));
+    assert!(has_label(&harness, "No saved workflows yet"));
 
     click_activity_item(&mut harness, "Templates");
     assert_eq!(harness.state().ui_state.palette_tab, 4);
@@ -1717,38 +1718,45 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
             == 2
     );
 
-    // Clicking "Empty workflow" creates a fresh blank workflow tab
+    // Clicking "Empty workflow" creates a fresh blank workflow tab with centered canvas hint
     harness.get_by_label("Empty workflow").click();
     settle(&mut harness);
     assert_eq!(harness.state().tabs.len(), 1);
     assert_eq!(harness.state().tabs[0].title, "Untitled Workflow");
+    assert!(has_label(&harness, "Add nodes to start"));
 
-    // Switching back to "Workflows" now lists the open tab
+    // Switching to "Workflows" still omits open tabs (saved workflows only)
     click_activity_item(&mut harness, "Workflows");
     assert_eq!(harness.state().ui_state.palette_tab, 3);
-    assert!(has_label(&harness, "OPEN WORKFLOWS"));
+    assert!(!has_label(&harness, "OPEN WORKFLOWS"));
+    assert!(has_label(&harness, "No saved workflows yet"));
 
     // Closing via Ctrl+W returns to Empty Workspace launcher; typing opens floating search dropdown
     harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::W);
     settle(&mut harness);
     assert!(harness.state().tabs.is_empty());
 
-    assert!(!has_label(&harness, "Clear Template Search"));
+    verify_empty_search_dropdown(&mut harness);
+}
+
+fn verify_empty_search_dropdown(harness: &mut Harness<'_, PhonoodleApp>) {
+    assert!(!has_label(harness, "Clear Template Search"));
     let scratch_hdr = harness.get_by_label("Start from scratch").rect();
     let search_pt = egui::pos2(scratch_hdr.left() + 80.0, scratch_hdr.min.y - 38.0);
     harness.hover_at(search_pt);
     harness.drag_at(search_pt);
     harness.drop_at(search_pt);
-    settle(&mut harness);
+    settle(harness);
     harness.input_mut().events.push(egui::Event::Text("splitter".to_owned()));
-    settle(&mut harness);
-    assert!(has_label(&harness, "Clear Template Search"));
+    settle(harness);
+    assert!(has_label(harness, "Clear Template Search"));
     harness.key_press(egui::Key::Enter);
-    settle(&mut harness);
+    settle(harness);
     assert_eq!(harness.state().tabs.len(), 1);
     assert_eq!(harness.state().tabs[0].title, "Desktop Audio Splitter");
     assert_eq!(harness.state().tabs[0].project.nodes.len(), 4);
     assert_eq!(harness.state().tabs[0].project.connections.len(), 3);
+    assert!(!has_label(harness, "Add nodes to start"));
 }
 
 #[test]

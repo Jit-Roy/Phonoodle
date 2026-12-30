@@ -12,8 +12,7 @@ use std::path::PathBuf;
 use crate::ui::empty_state::{STARTER_TEMPLATES, StarterTemplateId};
 use crate::ui::icons::{UiIcon, node_icon_image, ui_icon_image};
 use crate::ui::state::{
-    DeviceFilter, PaletteDragPayload, PaletteStateMut, WorkflowFilter, WorkflowPaletteContext,
-    WorkflowTabState,
+    DeviceFilter, PaletteDragPayload, PaletteStateMut, WorkflowPaletteContext, WorkflowTabState,
 };
 use crate::ui::theme::{
     ACCENT_AMBER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED, BG_STATUS_BAR, BG_SURFACE,
@@ -31,7 +30,6 @@ pub struct PanelAction {
     pub disconnect: Option<(u64, usize, u64, usize)>,
     pub close_palette: bool,
     pub close_terminal: bool,
-    pub switch_tab: Option<usize>,
     pub open_workflow_path: Option<PathBuf>,
     pub create_template: Option<StarterTemplateId>,
 }
@@ -153,7 +151,7 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
 pub fn show_palette_panel(
     ui: &mut Ui,
     palette: PaletteStateMut<'_>,
-    mut workflows: WorkflowPaletteContext<'_>,
+    workflows: WorkflowPaletteContext<'_>,
     ui_state: &mut UiStateCache,
     active_drag: &mut Option<PaletteDragPayload>,
 ) -> PanelAction {
@@ -262,33 +260,16 @@ pub fn show_palette_panel(
                         "Filter Apps",
                         &[(false, "All"), (true, "Audio Processes Only")],
                     ),
-                    3 => show_palette_search_filter_row(
+                    3 => show_full_width_search_row(
                         ui,
                         workflows.filter_text,
                         "Search Workflows...",
-                        workflows.filter,
-                        None,
-                        "Filter Workflows",
-                        &[
-                            (None, "All"),
-                            (Some(WorkflowFilter::Open), "Open Workflows"),
-                            (Some(WorkflowFilter::Saved), "Saved Files"),
-                        ],
                     ),
-                    _ => ui.allocate_ui_with_layout(
-                        Vec2::new(ui.available_width(), 30.0),
-                        Layout::left_to_right(Align::Center),
-                        |ui| {
-                            let w = ui.available_width();
-                            show_search_box_row(
-                                ui,
-                                workflows.template_filter_text,
-                                "Search Templates...",
-                                w,
-                            );
-                        },
-                    )
-                    .inner,
+                    _ => show_full_width_search_row(
+                        ui,
+                        workflows.template_filter_text,
+                        "Search Templates...",
+                    ),
                 });
 
             let avail_for_scroll = (ui.available_height() - 8.0).max(40.0);
@@ -314,7 +295,7 @@ pub fn show_palette_panel(
                                     0 => show_nodes_tab(ui, &palette, &mut action, active_drag),
                                     1 => show_devices_tab(ui, &palette, &mut action, active_drag),
                                     2 => show_apps_tab(ui, &palette, &mut action, active_drag),
-                                    3 => show_workflows_tab(ui, &mut workflows, &mut action),
+                                    3 => show_workflows_tab(ui, &workflows, &mut action),
                                     _ => show_templates_tab(ui, &workflows, &mut action),
                                 }
                                 ui.add_space(4.0);
@@ -324,6 +305,17 @@ pub fn show_palette_panel(
         });
     });
     action
+}
+
+fn show_full_width_search_row(ui: &mut Ui, query: &mut String, hint: &str) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), 30.0),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            let w = ui.available_width();
+            show_search_box_row(ui, query, hint, w);
+        },
+    );
 }
 
 fn show_search_box_row(
@@ -758,127 +750,61 @@ fn paint_palette_row_chrome(
 
 fn show_workflows_tab(
     ui: &mut Ui,
-    ctx: &mut WorkflowPaletteContext<'_>,
+    ctx: &WorkflowPaletteContext<'_>,
     action: &mut PanelAction,
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
     let needle = ctx.filter_text.trim().to_ascii_lowercase();
-    let filter = *ctx.filter;
-    let mut rendered_any = false;
-
-    if filter.is_none() || filter == Some(WorkflowFilter::Open) {
-        let matching_open: Vec<_> = ctx
-            .open_tabs
-            .iter()
-            .filter(|t| {
-                if needle.is_empty() {
-                    return true;
-                }
-                let path_s = t
-                    .file_path
-                    .as_ref()
-                    .map(|p| p.to_string_lossy().to_ascii_lowercase())
-                    .unwrap_or_default();
-                t.title.to_ascii_lowercase().contains(&needle) || path_s.contains(&needle)
-            })
-            .collect();
-        if !matching_open.is_empty() {
-            rendered_any = true;
-            ui.add_space(4.0);
-            ui.label(RichText::new("OPEN WORKFLOWS").size(10.5).strong().color(TEXT_MUTED));
-            ui.add_space(3.0);
-            for t in matching_open {
-                let mut desc = format!("{} node{}", t.node_count, if t.node_count == 1 { "" } else { "s" });
-                if t.running {
-                    desc.push_str(" • Running");
-                }
-                if t.dirty {
-                    desc.push_str(" • Unsaved");
-                }
-                if let Some(p) = &t.file_path
-                    && let Some(name) = p.file_name().and_then(|s| s.to_str())
-                {
-                    desc.push_str(&format!(" • {name}"));
-                }
-                let tip = t
-                    .file_path
-                    .as_ref()
-                    .map(|p| format!("{}\n{desc}\n{}", t.title, p.display()))
-                    .unwrap_or_else(|| format!("{}\n{desc}", t.title));
-                let accent = if t.is_active { ACCENT_AMBER } else { STATUS_GREEN };
-                if paint_palette_row_chrome(
-                    ui,
-                    PaletteBadge::WorkflowUi(accent),
-                    &t.title,
-                    &desc,
-                    Some(&tip),
-                    t.is_active,
-                    false,
-                )
-                .clicked()
-                {
-                    action.switch_tab = Some(t.index);
-                }
+    let saved: Vec<&PathBuf> = ctx
+        .saved_paths
+        .iter()
+        .filter(|p| {
+            if !p.is_file() {
+                return false;
             }
-        }
-    }
+            let stem = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let full = p.to_string_lossy().to_ascii_lowercase();
+            needle.is_empty() || stem.contains(&needle) || full.contains(&needle)
+        })
+        .collect();
 
-    if filter.is_none() || filter == Some(WorkflowFilter::Saved) {
-        let saved: Vec<PathBuf> = ctx
-            .recent_paths
-            .iter()
-            .filter_map(|raw| {
-                let p = PathBuf::from(raw);
-                if !p.is_file() {
-                    return None;
-                }
-                let stem = p.file_stem()?.to_str()?.to_owned();
-                if !needle.is_empty()
-                    && !stem.to_ascii_lowercase().contains(&needle)
-                    && !raw.to_ascii_lowercase().contains(&needle)
-                {
-                    return None;
-                }
-                Some(p)
-            })
-            .collect();
-        if !saved.is_empty() {
-            ui.add_space(if rendered_any { 10.0 } else { 4.0 });
-            rendered_any = true;
-            ui.label(RichText::new("SAVED FILES").size(10.5).strong().color(TEXT_MUTED));
-            ui.add_space(3.0);
-            for path in saved {
-                let title = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Workflow")
-                    .to_owned();
-                let desc = path.to_string_lossy().into_owned();
-                let tip = format!("{title}\n{desc}");
-                if paint_palette_row_chrome(
-                    ui,
-                    PaletteBadge::WorkflowUi(Color32::from_rgb(0x6B, 0x9A, 0xD9)),
-                    &title,
-                    &desc,
-                    Some(&tip),
-                    false,
-                    false,
-                )
-                .clicked()
-                {
-                    action.open_workflow_path = Some(path);
-                }
-            }
-        }
-    }
-
-    if !rendered_any {
+    if saved.is_empty() {
         ui.add_space(8.0);
-        ui.label(
-            RichText::new("No workflows open or saved yet")
-                .size(11.5)
-                .color(TEXT_MUTED),
-        );
+        let msg = if needle.is_empty() {
+            "No saved workflows yet"
+        } else {
+            "No matching saved workflows"
+        };
+        ui.label(RichText::new(msg).size(11.5).color(TEXT_MUTED));
+        return;
+    }
+
+    ui.add_space(4.0);
+    for path in saved {
+        let title = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Workflow")
+            .to_owned();
+        let desc = path.to_string_lossy().into_owned();
+        let tip = format!("{title}\n{desc}");
+        if paint_palette_row_chrome(
+            ui,
+            PaletteBadge::WorkflowUi(Color32::from_rgb(0x6B, 0x9A, 0xD9)),
+            &title,
+            &desc,
+            Some(&tip),
+            false,
+            false,
+        )
+        .clicked()
+        {
+            action.open_workflow_path = Some(path.clone());
+        }
     }
 }
 

@@ -7,7 +7,7 @@ mod overlays;
 mod wire_picker;
 mod wires;
 
-use egui::{Rect, Sense, Ui};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Ui, Vec2};
 
 pub use self::geometry::{screen_to_world, world_to_screen};
 use self::menus::handle_box_select_and_context_menu;
@@ -17,6 +17,7 @@ use self::overlays::{show_canvas_minimap, show_floating_canvas_actions, show_flo
 use self::wire_picker::show_wire_drop_picker;
 use self::wires::{draw_wires, handle_pending_wire_and_palette_drop};
 
+use crate::ui::icons::{UiIcon, ui_icon_image};
 use crate::ui::state::{PaletteDragPayload, PortSide, WorkflowTabState};
 use crate::ui::theme::BG_CANVAS;
 
@@ -85,6 +86,9 @@ pub fn show_patchbay_canvas(
             });
 
     painter.rect_filled(rect, 0.0, BG_CANVAS);
+    if tab.project.nodes.is_empty() && !picker_open && rect.width() >= 220.0 && rect.height() >= 120.0 {
+        paint_empty_canvas_hint(ui, &painter, rect);
+    }
     handle_canvas_navigation(ui, rect, &canvas_resp, tab, pointer_in_overlay, hand_pan_mode);
 
     let pointer_pos = ui.input(|i| i.pointer.interact_pos());
@@ -151,4 +155,42 @@ pub fn show_patchbay_canvas(
         );
     });
     action
+}
+
+fn paint_empty_canvas_hint(ui: &mut Ui, painter: &egui::Painter, rect: Rect) {
+    let c = rect.center();
+    let icon_center = Pos2::new(c.x, c.y - 28.0);
+    painter.circle_filled(
+        icon_center,
+        18.0,
+        Color32::from_rgba_unmultiplied(0xAC, 0xA6, 0x9E, 18),
+    );
+    let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(20.0));
+    ui_icon_image(UiIcon::CanvasEmptyNodes, 20.0)
+        .tint(Color32::from_rgba_unmultiplied(0xAC, 0xA6, 0x9E, 165))
+        .paint_at(ui, icon_rect);
+
+    let title_pos = Pos2::new(c.x, c.y + 4.0);
+    let title_r = painter.text(
+        title_pos,
+        Align2::CENTER_CENTER,
+        "Add nodes to start",
+        FontId::proportional(14.5),
+        Color32::from_rgb(0x8D, 0x87, 0x7F),
+    );
+    painter.text(
+        Pos2::new(c.x, c.y + 26.0),
+        Align2::CENTER_CENTER,
+        "Drag from the sidebar, double-click an item, or right-click here",
+        FontId::proportional(11.5),
+        Color32::from_rgb(0x63, 0x5E, 0x58),
+    );
+    let hint_resp = ui.interact(
+        title_r,
+        ui.make_persistent_id("empty_canvas_hint_title"),
+        Sense::empty(),
+    );
+    hint_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Label, false, "Add nodes to start")
+    });
 }

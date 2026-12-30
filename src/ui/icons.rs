@@ -10,6 +10,7 @@ pub enum UiIcon {
     ActivityNodes,
     ActivityTemplates,
     ActivityWorkflows,
+    CanvasEmptyNodes,
     CenterOrigin,
     ChevronDown,
     ChevronUp,
@@ -55,6 +56,9 @@ pub const fn ui_icon_source(icon: UiIcon) -> ImageSource<'static> {
         }
         UiIcon::ActivityWorkflows => {
             egui::include_image!("../../assets/icons/ui/activity_workflows.svg")
+        }
+        UiIcon::CanvasEmptyNodes => {
+            egui::include_image!("../../assets/icons/ui/canvas_empty_nodes.svg")
         }
         UiIcon::CenterOrigin => egui::include_image!("../../assets/icons/ui/center_origin.svg"),
         UiIcon::ChevronDown => egui::include_image!("../../assets/icons/ui/chevron_down.svg"),
