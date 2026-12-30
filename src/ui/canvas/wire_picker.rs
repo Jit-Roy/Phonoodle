@@ -62,15 +62,20 @@ fn wire_picker_filtered_specs(picker: &WireDropPickerState) -> Vec<NodeSpec> {
     list
 }
 
-fn wire_picker_rect(canvas_rect: Rect, anchor_screen: Pos2) -> Rect {
+fn wire_picker_rect(
+    canvas_rect: Rect,
+    dialog_pos: Option<Pos2>,
+    anchor_screen: Pos2,
+) -> Rect {
     let w = 560.0_f32.min((canvas_rect.width() - 24.0).max(280.0));
     let h = 400.0_f32.min((canvas_rect.height() - 24.0).max(240.0));
     let min_x = canvas_rect.left() + 12.0;
     let max_x = (canvas_rect.right() - w - 12.0).max(min_x);
     let min_y = canvas_rect.top() + 12.0;
     let max_y = (canvas_rect.bottom() - h - 12.0).max(min_y);
-    let x = (anchor_screen.x + 12.0).clamp(min_x, max_x);
-    let y = (anchor_screen.y - 24.0).clamp(min_y, max_y);
+    let raw = dialog_pos.unwrap_or_else(|| Pos2::new(anchor_screen.x + 12.0, anchor_screen.y - 24.0));
+    let x = raw.x.clamp(min_x, max_x);
+    let y = raw.y.clamp(min_y, max_y);
     Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h))
 }
 
@@ -83,7 +88,7 @@ fn show_wire_picker_search_bar(
     let row_h = 32.0;
     let close_sz = 24.0;
     let gap = 10.0;
-    let (full_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::hover());
+    let (_, full_rect) = ui.allocate_space(Vec2::new(ui.available_width(), row_h));
     let close_rect = Rect::from_center_size(
         Pos2::new(full_rect.right() + 4.0 - close_sz * 0.5, full_rect.center().y),
         Vec2::splat(close_sz),
@@ -315,10 +320,12 @@ pub(super) fn show_wire_drop_picker(
         }
     }
 
-    let box_rect = wire_picker_rect(canvas_rect, picker.screen_pos);
+    let box_rect = wire_picker_rect(canvas_rect, picker.dialog_pos, picker.screen_pos);
+    picker.dialog_pos = Some(box_rect.min);
     let mut chosen: Option<NodeType> = None;
     let mut close_clicked = false;
     let mut enter_pressed = false;
+    let mut drag_delta = Vec2::ZERO;
 
     let area_resp = egui::Area::new(ui.make_persistent_id("canvas_wire_drop_picker"))
         .fixed_pos(box_rect.min)
@@ -327,6 +334,17 @@ pub(super) fn show_wire_drop_picker(
         .show(ui.ctx(), |ui| {
             ui.set_min_size(box_rect.size());
             ui.set_max_size(box_rect.size());
+            let drag_resp = ui.interact(
+                box_rect,
+                ui.make_persistent_id("wire_picker_drag_bg"),
+                Sense::drag(),
+            );
+            if drag_resp.dragged() {
+                drag_delta = drag_resp.drag_delta();
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if drag_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
             Frame::NONE
                 .fill(BG_SURFACE)
                 .stroke(Stroke::new(1.0, BORDER_STRONG))
@@ -352,7 +370,7 @@ pub(super) fn show_wire_drop_picker(
                         egui::Layout::left_to_right(Align::Min),
                         |ui| {
                             ui.allocate_ui_with_layout(
-                                Vec2::new(136.0, body_h),
+                                Vec2::new(112.0, body_h),
                                 egui::Layout::top_down(Align::Min),
                                 |ui| {
                                     show_wire_picker_sidebar(ui, &mut picker);
@@ -405,6 +423,18 @@ pub(super) fn show_wire_drop_picker(
         });
 
     let actual_rect = area_resp.response.rect;
+    let _ = actual_rect;
+    if drag_delta != Vec2::ZERO {
+        let moved = wire_picker_rect(
+            canvas_rect,
+            Some(box_rect.min + drag_delta),
+            picker.screen_pos,
+        );
+        let shift = moved.min - box_rect.min;
+        picker.dialog_pos = Some(moved.min);
+        picker.screen_pos += shift;
+        picker.world_pos = super::geometry::screen_to_world(canvas_rect, &tab.view, picker.screen_pos);
+    }
     if enter_pressed && let Some(spec) = specs.get(picker.selected_idx) {
         chosen = Some(spec.node_type);
     }
@@ -422,12 +452,8 @@ pub(super) fn show_wire_drop_picker(
         return Rect::NOTHING;
     }
 
-    let clicked_outside = ui.input(|i| i.pointer.any_pressed())
-        && ui
-            .input(|i| i.pointer.interact_pos())
-            .is_some_and(|p| !actual_rect.contains(p));
-    if !close_clicked && !clicked_outside {
+    if !close_clicked {
         tab.wire_drop_picker = Some(picker);
     }
-    actual_rect
+    area_resp.response.rect
 }

@@ -1478,7 +1478,73 @@ fn wire_drop_to_empty_canvas_opens_comfy_node_picker() {
     assert!(has_label(&harness, "Output Nodes"));
     assert!(has_label(&harness, "Close node picker"));
 
-    // Type in auto-focused search box to filter down to Equalizer, then click it
+    // Picker dialog is draggable via empty sidebar background area and wire endpoint moves with it
+    let (pos_before, wire_before) = {
+        let p = harness
+            .state()
+            .tabs[0]
+            .wire_drop_picker
+            .as_ref()
+            .expect("picker open");
+        (p.dialog_pos.expect("picker dialog_pos"), p.screen_pos)
+    };
+    let out_nodes_rect = harness
+        .query_all_by_label("Output Nodes")
+        .max_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x))
+        .expect("Output Nodes sidebar item")
+        .rect();
+    assert!(
+        out_nodes_rect.width() <= 115.0,
+        "expected narrowed picker sidebar width, got {}",
+        out_nodes_rect.width()
+    );
+    let drag_start = egui::pos2(out_nodes_rect.center().x, out_nodes_rect.max.y + 40.0);
+    let drag_end = drag_start + egui::vec2(-60.0, 40.0);
+    harness.hover_at(drag_start);
+    harness.step();
+    harness.drag_at(drag_start);
+    harness.step();
+    harness.hover_at(drag_end);
+    harness.step();
+    harness.drop_at(drag_end);
+    settle(&mut harness);
+    let (pos_after, wire_after) = {
+        let p = harness
+            .state()
+            .tabs[0]
+            .wire_drop_picker
+            .as_ref()
+            .expect("picker open after drag");
+        (p.dialog_pos.expect("picker dialog_pos after drag"), p.screen_pos)
+    };
+    assert_ne!(pos_before, pos_after, "expected wire picker box to be draggable");
+    assert_eq!(
+        wire_after - wire_before,
+        pos_after - pos_before,
+        "expected wire preview endpoint to move with picker dialog"
+    );
+
+    // Clicking empty canvas outside the picker must NOT dismiss it
+    let outside_pt = egui::pos2(harness.state().last_palette_rect.max.x + 25.0, 120.0);
+    harness.hover_at(outside_pt);
+    harness.step();
+    harness.drag_at(outside_pt);
+    harness.step();
+    harness.drop_at(outside_pt);
+    settle(&mut harness);
+    assert!(
+        harness.state().tabs[0].wire_drop_picker.is_some(),
+        "expected clicking empty canvas NOT to dismiss node picker"
+    );
+
+    // Focus search box inside moved dialog, filter down to Equalizer, then click it
+    let search_pt = pos_after + egui::vec2(80.0, 24.0);
+    harness.hover_at(search_pt);
+    harness.step();
+    harness.drag_at(search_pt);
+    harness.step();
+    harness.drop_at(search_pt);
+    settle(&mut harness);
     harness.input_mut().events.push(egui::Event::Text("eq".to_owned()));
     settle(&mut harness);
     let palette_max_x = harness.state().last_palette_rect.max.x;

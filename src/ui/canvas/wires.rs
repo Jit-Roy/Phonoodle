@@ -212,6 +212,7 @@ pub(super) fn handle_pending_wire_and_palette_drop(
                     pending,
                     screen_pos: pos,
                     world_pos: screen_to_world(canvas_rect, &tab.view, pos),
+                    dialog_pos: None,
                     query: String::new(),
                     category: None,
                     enforce_port_compat: true,

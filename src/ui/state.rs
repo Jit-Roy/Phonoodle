@@ -118,6 +118,7 @@ pub struct WireDropPickerState {
     pub pending: PendingWire,
     pub screen_pos: Pos2,
     pub world_pos: Pos2,
+    pub dialog_pos: Option<Pos2>,
     pub query: String,
     pub category: Option<NodeCategory>,
     pub enforce_port_compat: bool,

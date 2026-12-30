@@ -205,7 +205,11 @@ fn rasterize_svg_cursor(
         maintain_aspect_ratio: true,
     };
     if let Ok(egui::load::ImagePoll::Ready { image }) = ctx.try_load_image(uri.as_ref(), hint) {
-        let rgba: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
+        let rgba: Vec<u8> = image
+            .pixels
+            .iter()
+            .flat_map(|c| c.to_srgba_unmultiplied())
+            .collect();
         return Some(egui::CustomCursorImage {
             rgba: Arc::from(rgba),
             size: [image.size[0] as u16, image.size[1] as u16],
