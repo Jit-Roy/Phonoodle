@@ -476,31 +476,8 @@ fn show_search_dropdown_row(ui: &mut Ui, hit: &SearchHit, is_selected: bool) -> 
         }
     }
 
-    let hint_reserve = if is_selected || hov { 32.0 } else { 8.0 };
-    if is_selected || hov {
-        let ret_rect = Rect::from_center_size(
-            Pos2::new(row_rect.right() - 18.0, row_rect.center().y),
-            Vec2::new(20.0, 18.0),
-        );
-        ui.painter()
-            .rect_filled(ret_rect, CornerRadius::same(4), BG_SURFACE_HEADER);
-        ui.painter().rect_stroke(
-            ret_rect,
-            CornerRadius::same(4),
-            Stroke::new(1.0, BORDER_STRONG),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter().text(
-            ret_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            "↵",
-            egui::FontId::proportional(11.0),
-            TEXT_SECONDARY,
-        );
-    }
-
     let text_left = row_rect.left() + 44.0;
-    let max_w = (row_rect.right() - text_left - hint_reserve).max(60.0);
+    let max_w = (row_rect.right() - text_left - 8.0).max(60.0);
     let (title_galley, _) = layout_elided_line(
         ui,
         &hit.title,
