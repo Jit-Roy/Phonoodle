@@ -135,12 +135,17 @@ fn device_combo_filtering_and_workspace_cache_defaults() {
     assert_eq!(virt_out.len(), 2);
     assert_eq!(virt_out[1].device_id, "v-1");
 
+    let ui = UiStateCache {
+        ui_zoom_factor: 1.25,
+        ..UiStateCache::default()
+    };
     let cache = WorkspaceCache {
         active_tab_index: 0,
         tabs: Vec::new(),
-        ui: UiStateCache::default(),
+        ui,
     };
     let roundtrip: WorkspaceCache =
         serde_json::from_str(&serde_json::to_string(&cache).expect("ser")).expect("de");
     assert_eq!(roundtrip.active_tab_index, 0);
+    assert!((roundtrip.ui.ui_zoom_factor - 1.25).abs() < 1e-4);
 }

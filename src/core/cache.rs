@@ -56,6 +56,8 @@ pub struct UiStateCache {
     pub minimap_collapsed: bool,
     #[serde(default)]
     pub canvas_hand_mode: bool,
+    #[serde(default = "default_zoom")]
+    pub ui_zoom_factor: f32,
 }
 
 const fn default_win_x() -> f32 {
@@ -96,6 +98,7 @@ impl Default for UiStateCache {
             terminal_tab: 0,
             minimap_collapsed: false,
             canvas_hand_mode: false,
+            ui_zoom_factor: default_zoom(),
         }
     }
 }

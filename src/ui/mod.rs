@@ -72,6 +72,8 @@ impl PhonoodleApp {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         apply_studio_theme(&cc.egui_ctx);
         let mut app = Self::new_with_initial_state(load_initial_studio_state());
+        cc.egui_ctx
+            .set_zoom_factor(app.ui_state.ui_zoom_factor.clamp(0.5, 2.5));
         if let Some(path) = startup_path {
             if let Err(err) = app.current_tab_mut().load_from_path(path) {
                 app.set_toast(format!("Failed to open workflow: {err}"));
@@ -143,38 +145,48 @@ impl PhonoodleApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
-            return;
-        }
+        let text_focused = ctx.text_edit_focused();
         let mut tool_mode_req: Option<bool> = None;
         let cmd = ctx.input(|i| {
             let m = i.modifiers;
-            if !m.any() {
-                if i.key_pressed(Key::V) {
-                    tool_mode_req = Some(false);
-                    return TitlebarCommand::None;
+            if !text_focused {
+                if i.events.iter().any(|e| matches!(e, egui::Event::Copy)) {
+                    return TitlebarCommand::Copy;
                 }
-                if i.key_pressed(Key::H) {
-                    tool_mode_req = Some(true);
-                    return TitlebarCommand::None;
+                if i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Paste(_) | egui::Event::PasteImage(_)))
+                {
+                    return TitlebarCommand::Paste;
+                }
+                if !m.any() {
+                    if i.key_pressed(Key::V) {
+                        tool_mode_req = Some(false);
+                        return TitlebarCommand::None;
+                    }
+                    if i.key_pressed(Key::H) {
+                        tool_mode_req = Some(true);
+                        return TitlebarCommand::None;
+                    }
                 }
             }
-            if i.key_pressed(Key::F5) {
+            if !m.any() && i.key_pressed(Key::F5) {
                 return TitlebarCommand::RefreshDevices;
             }
-            if m.matches_logically(Modifiers::CTRL | Modifiers::SHIFT) && i.key_pressed(Key::Z) {
+            if !text_focused && m.matches_logically(Modifiers::CTRL | Modifiers::SHIFT) && i.key_pressed(Key::Z) {
                 return TitlebarCommand::Redo;
             }
             if m.matches_logically(Modifiers::CTRL | Modifiers::SHIFT) && i.key_pressed(Key::S) {
                 return TitlebarCommand::SaveFileAs;
             }
+            let has_ctrl = (m.ctrl || m.command) && !m.alt;
+            if has_ctrl && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)) {
+                return TitlebarCommand::ZoomIn;
+            }
+            if has_ctrl && i.key_pressed(Key::Minus) {
+                return TitlebarCommand::ZoomOut;
+            }
             if m.matches_logically(Modifiers::CTRL) {
-                if i.key_pressed(Key::Z) {
-                    return TitlebarCommand::Undo;
-                }
-                if i.key_pressed(Key::Y) {
-                    return TitlebarCommand::Redo;
-                }
                 if i.key_pressed(Key::S) {
                     return TitlebarCommand::SaveFile;
                 }
@@ -190,23 +202,25 @@ impl PhonoodleApp {
                 if i.key_pressed(Key::Backtick) {
                     return TitlebarCommand::ToggleTerminal;
                 }
-                if i.key_pressed(Key::A) {
-                    return TitlebarCommand::SelectAll;
-                }
-                if i.key_pressed(Key::C) {
-                    return TitlebarCommand::Copy;
-                }
-                if i.key_pressed(Key::V) {
-                    return TitlebarCommand::Paste;
-                }
-                if i.key_pressed(Key::Equals) || i.key_pressed(Key::Plus) {
-                    return TitlebarCommand::ZoomIn;
-                }
-                if i.key_pressed(Key::Minus) {
-                    return TitlebarCommand::ZoomOut;
-                }
                 if i.key_pressed(Key::Num0) {
                     return TitlebarCommand::ZoomFit;
+                }
+                if !text_focused {
+                    if i.key_pressed(Key::Z) {
+                        return TitlebarCommand::Undo;
+                    }
+                    if i.key_pressed(Key::Y) {
+                        return TitlebarCommand::Redo;
+                    }
+                    if i.key_pressed(Key::A) {
+                        return TitlebarCommand::SelectAll;
+                    }
+                    if i.key_pressed(Key::C) {
+                        return TitlebarCommand::Copy;
+                    }
+                    if i.key_pressed(Key::V) {
+                        return TitlebarCommand::Paste;
+                    }
                 }
             }
             TitlebarCommand::None
@@ -287,7 +301,9 @@ impl PhonoodleApp {
             TitlebarCommand::SelectAll => self.current_tab_mut().select_all(),
             TitlebarCommand::Copy => {
                 if let Some(clip) = self.current_tab().copy_selected() {
+                    let count = clip.nodes.len();
                     self.clipboard = Some(clip);
+                    self.set_toast(format!("Copied {count} node(s)"));
                 }
             }
             TitlebarCommand::Paste => {
@@ -304,9 +320,18 @@ impl PhonoodleApp {
                 self.ui_state.terminal_visible = !self.ui_state.terminal_visible;
                 self.mark_cache_dirty();
             }
-            TitlebarCommand::ZoomIn => self.current_tab_mut().zoom_by(1.15),
-            TitlebarCommand::ZoomOut => self.current_tab_mut().zoom_by(1.0 / 1.15),
-            TitlebarCommand::ZoomFit => self.current_tab_mut().zoom_fit(),
+            TitlebarCommand::ZoomIn => {
+                self.current_tab_mut().zoom_by(1.15);
+                self.mark_cache_dirty();
+            }
+            TitlebarCommand::ZoomOut => {
+                self.current_tab_mut().zoom_by(1.0 / 1.15);
+                self.mark_cache_dirty();
+            }
+            TitlebarCommand::ZoomFit => {
+                self.current_tab_mut().zoom_fit();
+                self.mark_cache_dirty();
+            }
             TitlebarCommand::RefreshDevices => {
                 self.current_tab_mut().refresh_catalogs(true);
                 self.set_toast("Refreshed Windows audio devices & applications");
@@ -1071,6 +1096,7 @@ impl PhonoodleApp {
         let clip_avail = self.clipboard.is_some();
         let minimap_collapsed = self.ui_state.minimap_collapsed;
         let hand_pan_mode = self.ui_state.canvas_hand_mode;
+        let view_before = self.tabs[self.active_tab].view;
         let canvas_action = CentralPanel::no_frame()
             .show(ui, |ui| {
                 show_patchbay_canvas(
@@ -1083,6 +1109,17 @@ impl PhonoodleApp {
                 )
             })
             .inner;
+        let view_after = self.tabs[self.active_tab].view;
+        if (view_after.zoom - view_before.zoom).abs() > 1e-4
+            || (view_after.center - view_before.center).length_sq() > 1e-3
+        {
+            self.mark_cache_dirty();
+        }
+        let cur_ui_zoom = ctx.zoom_factor().clamp(0.5, 2.5);
+        if (cur_ui_zoom - self.ui_state.ui_zoom_factor).abs() > 0.001 {
+            self.ui_state.ui_zoom_factor = cur_ui_zoom;
+            self.mark_cache_dirty();
+        }
         self.last_minimap_rect = canvas_action.minimap_rect;
         if canvas_action.toggle_minimap_requested {
             self.ui_state.minimap_collapsed = !self.ui_state.minimap_collapsed;

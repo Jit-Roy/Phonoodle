@@ -106,6 +106,25 @@ pub struct NodeResizeDrag {
     pub corner: ResizeCorner,
 }
 
+#[derive(Clone, Debug)]
+pub struct NodeRenameState {
+    pub node_id: u64,
+    pub buf: String,
+    pub needs_focus: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct WireDropPickerState {
+    pub pending: PendingWire,
+    pub screen_pos: Pos2,
+    pub world_pos: Pos2,
+    pub query: String,
+    pub category: Option<NodeCategory>,
+    pub enforce_port_compat: bool,
+    pub selected_idx: usize,
+    pub needs_focus: bool,
+}
+
 pub struct WorkflowTabState {
     pub title: String,
     pub file_path: Option<PathBuf>,
@@ -143,6 +162,8 @@ pub struct WorkflowTabState {
     pub combo_filters: HashMap<String, String>,
     pub recording_path_bufs: HashMap<u64, String>,
     pub context_click_world: Option<Pos2>,
+    pub renaming_node: Option<NodeRenameState>,
+    pub wire_drop_picker: Option<WireDropPickerState>,
     pub status_notice: Option<String>,
     pub missing_devices_notice: Option<String>,
 }
@@ -191,6 +212,8 @@ impl WorkflowTabState {
             combo_filters: HashMap::new(),
             recording_path_bufs: HashMap::new(),
             context_click_world: None,
+            renaming_node: None,
+            wire_drop_picker: None,
             status_notice: None,
             missing_devices_notice: None,
         };
@@ -380,6 +403,54 @@ impl WorkflowTabState {
         nid
     }
 
+    pub fn spawn_and_connect_from_wire(
+        &mut self,
+        pending: PendingWire,
+        node_type: NodeType,
+        world_pos: Pos2,
+    ) -> Result<u64, String> {
+        let spec = node_type.spec();
+        if (pending.side == PortSide::Output && spec.input_ports.is_empty())
+            || (pending.side == PortSide::Input && spec.output_ports.is_empty())
+        {
+            return Err("Selected node has no compatible port".to_owned());
+        }
+        let before = self.project.clone();
+        let new_id = self.project.add_node(node_type, world_pos.x, world_pos.y).id;
+        let (src_id, src_port, dst_id, dst_port) = match pending.side {
+            PortSide::Output => (pending.node_id, pending.port_idx, new_id, 0),
+            PortSide::Input => (new_id, 0, pending.node_id, pending.port_idx),
+        };
+        if let Err(err) = self.project.add_connection(src_id, src_port, dst_id, dst_port) {
+            self.project = before;
+            return Err(err.to_string());
+        }
+        self.selected_nodes.clear();
+        self.selected_nodes.insert(new_id);
+        self.selected_conns.clear();
+        self.commit_edit(format!("Add & Connect {}", spec.title), before);
+        Ok(new_id)
+    }
+
+    pub fn rename_node(&mut self, node_id: u64, new_name: &str) {
+        let trimmed = new_name.trim();
+        let before = self.project.clone();
+        if let Some(node) = self.project.nodes.get_mut(&node_id) {
+            let next = if trimmed.is_empty() || trimmed == node.spec().title {
+                String::new()
+            } else {
+                trimmed.to_owned()
+            };
+            if node.name == next {
+                return;
+            }
+            node.name = next;
+        } else {
+            return;
+        }
+        self.commit_edit("Rename Node", before);
+    }
+
     pub fn delete_selected(&mut self) {
         if self.selected_nodes.is_empty() && self.selected_conns.is_empty() {
             return;
@@ -390,6 +461,16 @@ impl WorkflowTabState {
             self.engine.player_stop(*nid);
             self.project.remove_node(*nid);
             self.collapsed_nodes.remove(nid);
+            if self.renaming_node.as_ref().is_some_and(|r| r.node_id == *nid) {
+                self.renaming_node = None;
+            }
+            if self
+                .wire_drop_picker
+                .as_ref()
+                .is_some_and(|w| w.pending.node_id == *nid)
+            {
+                self.wire_drop_picker = None;
+            }
         }
         let conns: Vec<ConnectionModel> = self.selected_conns.iter().copied().collect();
         for c in conns {

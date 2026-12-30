@@ -448,7 +448,7 @@ impl<'a> MenuItem<'a> {
     }
 
     pub fn ui(self, ui: &mut Ui) -> Response {
-        let w = ui.available_width().max(160.0);
+        let w = ui.available_width().max(110.0);
         let h = 26.0;
         let sense = if self.enabled {
             Sense::click()
@@ -716,7 +716,7 @@ pub fn studio_combo_box(
                 .inner_margin(Margin::same(5)),
         )
         .show(|ui| {
-            ui.set_width((popup_w - 10.0).max(160.0));
+            ui.set_width((popup_w - 10.0).max(120.0));
             if items.len() > 7 {
                 let te_frame = Frame::NONE
                     .fill(BG_WIDGET)

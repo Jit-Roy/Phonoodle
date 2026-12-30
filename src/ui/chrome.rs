@@ -183,7 +183,7 @@ fn show_menus_inner(
     cmd: &mut TitlebarCommand,
 ) {
     ui.menu_button(RichText::new("File").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(268.0);
+        ui.set_width(218.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         if MenuItem::new("New Workflow")
             .icon(UiIcon::NewWorkflow)
@@ -194,7 +194,7 @@ fn show_menus_inner(
             *cmd = TitlebarCommand::NewTab;
             ui.close();
         }
-        if MenuItem::new("Open Workflow...")
+        if MenuItem::new("Import Workflow")
             .icon(UiIcon::Folder)
             .shortcut("Ctrl+O")
             .ui(ui)
@@ -233,13 +233,9 @@ fn show_menus_inner(
     });
 
     ui.menu_button(RichText::new("Edit").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(268.0);
+        ui.set_width(196.0);
         ui.spacing_mut().item_spacing.y = 2.0;
-        let undo_lbl = tab
-            .undo
-            .undo_text()
-            .map_or_else(|| "Undo".to_owned(), |t| format!("Undo {t}"));
-        if MenuItem::new(&undo_lbl)
+        if MenuItem::new("Undo")
             .icon(UiIcon::Undo)
             .shortcut("Ctrl+Z")
             .enabled(tab.undo.can_undo())
@@ -249,11 +245,7 @@ fn show_menus_inner(
             *cmd = TitlebarCommand::Undo;
             ui.close();
         }
-        let redo_lbl = tab
-            .undo
-            .redo_text()
-            .map_or_else(|| "Redo".to_owned(), |t| format!("Redo {t}"));
-        if MenuItem::new(&redo_lbl)
+        if MenuItem::new("Redo")
             .icon(UiIcon::Redo)
             .shortcut("Ctrl+Y")
             .enabled(tab.undo.can_redo())
@@ -304,7 +296,7 @@ fn show_menus_inner(
     });
 
     ui.menu_button(RichText::new("View").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(220.0);
+        ui.set_width(176.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         if MenuItem::new("Zoom In")
             .icon(UiIcon::ZoomIn)
@@ -336,7 +328,7 @@ fn show_menus_inner(
     });
 
     ui.menu_button(RichText::new("Engine").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(264.0);
+        ui.set_width(236.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         let (eng_icon, run_label) = if tab.stats.running {
             (UiIcon::StopBtn, "Stop Audio Engine")

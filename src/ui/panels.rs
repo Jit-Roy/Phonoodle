@@ -369,7 +369,7 @@ fn show_palette_search_filter_row<T: Copy + PartialEq>(
                         .inner_margin(Margin::same(5)),
                 )
                 .show(|ui| {
-                    ui.set_width(186.0);
+                    ui.set_width(172.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for &(opt, label) in options {
                         if MenuItem::new(label)

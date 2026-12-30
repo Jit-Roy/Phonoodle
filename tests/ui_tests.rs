@@ -732,40 +732,7 @@ fn interactive_node_controls_popup_and_docks() {
         .any(|n| n.muted);
     assert!(muted_any);
 
-    // Undo Mute via Edit -> Undo (also assert Group Selected Nodes was removed)
-    harness.get_by_label("Edit").click();
-    settle(&mut harness);
-    assert!(
-        !has_label(&harness, "Group Selected Nodes"),
-        "Group Selected Nodes should be removed from Edit menu"
-    );
-    harness
-        .query_all_by_label("Undo Toggle Mute")
-        .next()
-        .or_else(|| harness.query_all_by_label("Undo Mute").next())
-        .expect("Undo Mute menu item")
-        .click();
-    settle(&mut harness);
-    assert!(harness.state().tabs[0].project.nodes.values().all(|n| !n.muted));
-
-    // Confirm File menu opens with Antigravity-style clean items & no separate Player Stop button exists
-    let file_menu_btn = harness
-        .query_all_by_label("File")
-        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
-        .expect("File menu button");
-    file_menu_btn.click();
-    settle(&mut harness);
-    assert!(has_label(&harness, "New Workflow"));
-    assert!(has_label(&harness, "Save Workflow"));
-    assert!(has_label(&harness, "Close Workflow Tab"));
-    assert!(!has_label(&harness, "Exit"));
-    assert!(!has_label(&harness, "Stop audio playback"));
-    let file_menu_btn = harness
-        .query_all_by_label("File")
-        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
-        .expect("File menu button");
-    file_menu_btn.click();
-    settle(&mut harness);
+    verify_edit_undo_and_file_import(&mut harness);
 
     // 7. Palette Devices & Apps filter popups + Terminal Active Connections Disconnect button
     harness.get_by_label("Devices").click();
@@ -1315,4 +1282,309 @@ fn bottom_right_hand_mode_and_fit_icon_bar() {
     settle(&mut harness);
     assert!(harness.state().ui_state.canvas_hand_mode);
 }
+
+fn verify_edit_undo_and_file_import(harness: &mut Harness<'_, PhonoodleApp>) {
+    harness.get_by_label("Edit").click();
+    settle(harness);
+    assert!(
+        !has_label(harness, "Group Selected Nodes"),
+        "Group Selected Nodes should be removed from Edit menu"
+    );
+    assert!(!has_label(harness, "Undo Toggle Mute"));
+    assert!(!has_label(harness, "Undo Mute"));
+    assert!(has_label(harness, "Redo"));
+    harness.get_by_label("Undo").click();
+    settle(harness);
+    assert!(harness.state().tabs[0].project.nodes.values().all(|n| !n.muted));
+
+    let file_menu_btn = harness
+        .query_all_by_label("File")
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("File menu button");
+    file_menu_btn.click();
+    settle(harness);
+    assert!(has_label(harness, "New Workflow"));
+    assert!(has_label(harness, "Import Workflow"));
+    assert!(!has_label(harness, "Open Workflow..."));
+    assert!(has_label(harness, "Save Workflow"));
+    assert!(has_label(harness, "Close Workflow Tab"));
+    assert!(!has_label(harness, "Exit"));
+    assert!(!has_label(harness, "Stop audio playback"));
+    let file_menu_btn = harness
+        .query_all_by_label("File")
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("File menu button");
+    file_menu_btn.click();
+    settle(harness);
+}
+
+#[test]
+fn node_right_click_context_menu_rename_copy_delete() {
+    let mut harness = test_harness();
+    let nid = harness.state_mut().tabs[0].add_node_at(
+        PaletteDragPayload {
+            node_type: NodeType::Volume,
+            device_id: None,
+            device_name: None,
+            pid: None,
+            process_name: None,
+        },
+        egui::pos2(0.0, 0.0),
+    );
+    settle(&mut harness);
+
+    let (hdr_center, card_body_pt) = {
+        let st = harness.state();
+        let canvas_rect = egui::Rect::from_min_max(
+            egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
+            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+        );
+        let tab = &st.tabs[0];
+        let n = &tab.project.nodes[&nid];
+        let sz = phonoodle::ui::state::estimate_node_size_with_devices(
+            n,
+            false,
+            &tab.cached_devices,
+        );
+        let hdr = phonoodle::ui::canvas::world_to_screen(
+            canvas_rect,
+            &tab.view,
+            egui::pos2(n.x + sz.0 * 0.5, n.y + 12.0),
+        );
+        let body = phonoodle::ui::canvas::world_to_screen(
+            canvas_rect,
+            &tab.view,
+            egui::pos2(n.x + sz.0 * 0.5, n.y + sz.1 - 8.0),
+        );
+        (hdr, body)
+    };
+
+    let secondary_click_at = |h: &mut Harness<'_, PhonoodleApp>, pos: egui::Pos2| {
+        h.hover_at(pos);
+        h.step();
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        settle(h);
+    };
+
+    secondary_click_at(&mut harness, hdr_center);
+    for lbl in ["Rename", "Copy", "Paste", "Resize to Fit", "Delete"] {
+        assert!(has_label(&harness, lbl), "missing node context menu option: {lbl}");
+    }
+
+    // Rename node inline via context menu
+    harness.get_by_label("Rename").click();
+    settle(&mut harness);
+    assert!(
+        harness
+            .state()
+            .tabs[0]
+            .renaming_node
+            .as_ref()
+            .is_some_and(|r| r.node_id == nid),
+        "expected inline node rename edit to be open"
+    );
+    harness.input_mut().events.push(egui::Event::Text("Master Bus".to_owned()));
+    harness.step();
+    harness.key_press(egui::Key::Enter);
+    settle(&mut harness);
+    assert_eq!(
+        harness.state().tabs[0].project.nodes[&nid].display_title(),
+        "Master Bus"
+    );
+
+    // Copy via right-click on card body
+    secondary_click_at(&mut harness, card_body_pt);
+    harness.get_by_label("Copy").click();
+    settle(&mut harness);
+    assert!(harness.state().clipboard.is_some());
+
+    // Delete via right-click context menu
+    secondary_click_at(&mut harness, hdr_center);
+    harness.get_by_label("Delete").click();
+    settle(&mut harness);
+    assert!(
+        harness.state().tabs[0].project.nodes.is_empty(),
+        "expected node deleted from right-click menu"
+    );
+}
+
+#[test]
+fn wire_drop_to_empty_canvas_opens_comfy_node_picker() {
+    let mut harness = test_harness();
+    let player_id = harness.state_mut().tabs[0].add_node_at(
+        PaletteDragPayload {
+            node_type: NodeType::AudioPlayer,
+            device_id: None,
+            device_name: None,
+            pid: None,
+            process_name: None,
+        },
+        egui::pos2(-220.0, 0.0),
+    );
+    settle(&mut harness);
+
+    let (out_port_screen, empty_drop_screen) = {
+        let st = harness.state();
+        let canvas_rect = egui::Rect::from_min_max(
+            egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
+            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+        );
+        let tab = &st.tabs[0];
+        let n = &tab.project.nodes[&player_id];
+        let sz = phonoodle::ui::state::estimate_node_size_with_devices(
+            n,
+            false,
+            &tab.cached_devices,
+        );
+        let out_port = phonoodle::ui::canvas::world_to_screen(
+            canvas_rect,
+            &tab.view,
+            egui::pos2(n.x + sz.0, n.y + 32.0 + 13.0),
+        );
+        let empty = phonoodle::ui::canvas::world_to_screen(canvas_rect, &tab.view, egui::pos2(80.0, 20.0));
+        (out_port, empty)
+    };
+
+    harness.hover_at(out_port_screen);
+    harness.step();
+    harness.drag_at(out_port_screen);
+    harness.step();
+    harness.hover_at(empty_drop_screen);
+    harness.step();
+    harness.drop_at(empty_drop_screen);
+    settle(&mut harness);
+
+    assert!(
+        harness.state().tabs[0].wire_drop_picker.is_some(),
+        "expected ComfyUI-style quick-add picker to open on wire drop to empty canvas"
+    );
+    assert!(!has_label(&harness, "Input: Audio"));
+    assert!(!has_label(&harness, "Output: Audio"));
+    assert!(!has_label(&harness, "Most relevant"));
+    assert!(has_label(&harness, "All"));
+    assert!(has_label(&harness, "Processing"));
+    assert!(has_label(&harness, "Output Nodes"));
+    assert!(has_label(&harness, "Close node picker"));
+
+    // Type in auto-focused search box to filter down to Equalizer, then click it
+    harness.input_mut().events.push(egui::Event::Text("eq".to_owned()));
+    settle(&mut harness);
+    let palette_max_x = harness.state().last_palette_rect.max.x;
+    assert!(
+        harness
+            .query_all_by_label("Volume Control")
+            .all(|n| n.rect().min.x <= palette_max_x),
+        "expected Volume Control filtered out of wire picker when searching 'eq'"
+    );
+    harness
+        .query_all_by_label("Equalizer")
+        .find(|n| n.rect().min.x > palette_max_x)
+        .expect("Equalizer row inside wire drop picker")
+        .click();
+    settle(&mut harness);
+
+    let tab = &harness.state().tabs[0];
+    assert!(
+        tab.wire_drop_picker.is_none(),
+        "expected wire picker to close after choosing node"
+    );
+    assert_eq!(tab.project.nodes.len(), 2);
+    assert_eq!(tab.project.connections.len(), 1);
+    let conn = &tab.project.connections[0];
+    assert_eq!(conn.src_node, player_id);
+    assert_eq!(
+        tab.project.nodes[&conn.dst_node].node_type,
+        NodeType::Equalizer
+    );
+}
+
+#[test]
+fn ctrl_zoom_updates_cache_state_and_hand_cursor_is_20px() {
+    let mut harness = test_harness();
+    let nid = harness.state_mut().tabs[0].add_node_at(
+        PaletteDragPayload {
+            node_type: NodeType::Volume,
+            device_id: None,
+            device_name: None,
+            pid: None,
+            process_name: None,
+        },
+        egui::pos2(0.0, 0.0),
+    );
+    harness.state_mut().tabs[0].selected_nodes.clear();
+    settle(&mut harness);
+
+    // Clicking a body control ("Mute" checkbox) inside the node MUST select the node,
+    // and Ctrl+C (Event::Copy) / Ctrl+V (Event::Paste) must still work even while focused!
+    let palette_max_x = harness.state().last_palette_rect.max.x;
+    harness
+        .query_all_by_label("Mute")
+        .find(|n| n.rect().min.x > palette_max_x)
+        .expect("Mute checkbox inside node")
+        .click();
+    settle(&mut harness);
+    assert!(
+        harness.state().tabs[0].selected_nodes.contains(&nid),
+        "expected clicking node body widget to select node"
+    );
+    harness.input_mut().events.push(egui::Event::Copy);
+    settle(&mut harness);
+    assert!(
+        harness.state().clipboard.is_some(),
+        "expected Ctrl+C / Event::Copy to copy selected node even after widget click"
+    );
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PasteImage(std::sync::Arc::new(
+            egui::ColorImage::filled([2, 2], egui::Color32::BLACK),
+        )));
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs[0].project.nodes.len(), 2);
+
+    // Ctrl+= and Ctrl+Shift+= (Ctrl+Plus) update view zoom + cache
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Equals);
+    settle(&mut harness);
+    assert!(harness.state().tabs[0].view.zoom > 1.0);
+    let zoom_after_eq = harness.state().tabs[0].view.zoom;
+    harness.key_press_modifiers(
+        egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        egui::Key::Equals,
+    );
+    settle(&mut harness);
+    assert!(harness.state().tabs[0].view.zoom > zoom_after_eq);
+    let tab_cache = harness.state().tabs[0].to_cache();
+    assert!(tab_cache.view_state.expect("view cache").zoom > 1.0);
+
+    // Delete works even after clicking a widget inside the node
+    harness.key_press(egui::Key::Delete);
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs[0].project.nodes.len(), 1);
+
+    // Activate Hand mode and confirm cursor size is 20x20
+    harness.key_press(egui::Key::H);
+    settle(&mut harness);
+    harness.hover_at(egui::pos2(600.0, 300.0));
+    settle(&mut harness);
+    let img = harness
+        .output()
+        .platform_output
+        .cursor_image
+        .as_ref()
+        .expect("hand cursor image");
+    assert_eq!(img.size, [20, 20]);
+}
+
 
