@@ -102,6 +102,53 @@ fn view_menu_omits_terminal_and_palette_toggles() {
     for item in ["Zoom In", "Zoom Out", "Reset View"] {
         assert!(has_label(&harness, item), "missing View menu item: {item}");
     }
+
+    // Clicking View -> Zoom In with a tab open scales App UI, leaving canvas zoom at 1.0
+    let z0 = harness.state().ui_state.ui_zoom_factor;
+    harness.get_by_label("Zoom In").click();
+    settle(&mut harness);
+    assert!(
+        harness.state().ui_state.ui_zoom_factor > z0,
+        "expected View -> Zoom In click to scale App UI"
+    );
+    assert!(
+        (harness.state().tabs[0].view.zoom - 1.0).abs() < 1e-4,
+        "expected canvas zoom to remain at 1.0"
+    );
+
+    // Close all tabs -> View -> Zoom In / Zoom Out / Reset View must stay enabled and clickable
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::W);
+    settle(&mut harness);
+    assert!(harness.state().tabs.is_empty());
+
+    let z_before = harness.state().ui_state.ui_zoom_factor;
+    harness.get_by_label("View").click();
+    settle(&mut harness);
+    harness.get_by_label("Zoom In").click();
+    settle(&mut harness);
+    assert!(
+        harness.state().ui_state.ui_zoom_factor > z_before,
+        "expected View -> Zoom In to work with no workflow open"
+    );
+
+    let z_peak = harness.state().ui_state.ui_zoom_factor;
+    harness.get_by_label("View").click();
+    settle(&mut harness);
+    harness.get_by_label("Zoom Out").click();
+    settle(&mut harness);
+    assert!(
+        harness.state().ui_state.ui_zoom_factor < z_peak,
+        "expected View -> Zoom Out to work with no workflow open"
+    );
+
+    harness.get_by_label("View").click();
+    settle(&mut harness);
+    harness.get_by_label("Reset View").click();
+    settle(&mut harness);
+    assert!(
+        (harness.state().ui_state.ui_zoom_factor - 1.0).abs() < 1e-4,
+        "expected View -> Reset View to restore 1.0 UI zoom with no workflow open"
+    );
 }
 
 #[test]
@@ -1540,6 +1587,29 @@ fn wire_drop_to_empty_canvas_opens_comfy_node_picker() {
         harness.state().tabs[0].wire_drop_picker.is_some(),
         "expected clicking empty canvas NOT to dismiss node picker"
     );
+
+    // Floating hover scrollbar must keep row widths identical across scrollable ('All') vs short ('Output Nodes') categories
+    let palette_max_x = harness.state().last_palette_rect.max.x;
+    let w_all = harness
+        .query_all_by_label("Physical Device Output")
+        .find(|n| n.rect().min.x > palette_max_x)
+        .expect("Physical Device Output row in All")
+        .rect()
+        .width();
+    harness.get_by_label("Output Nodes").click();
+    settle(&mut harness);
+    let w_output = harness
+        .query_all_by_label("Physical Device Output")
+        .find(|n| n.rect().min.x > palette_max_x)
+        .expect("Physical Device Output row in Output Nodes")
+        .rect()
+        .width();
+    assert!(
+        (w_all - w_output).abs() <= 0.5,
+        "expected constant picker row width across categories (All={w_all:.1}, Output Nodes={w_output:.1})"
+    );
+    harness.get_by_label("All").click();
+    settle(&mut harness);
 
     // Focus search box inside moved dialog, filter down to Equalizer, then click it
     let search_pt = pos_after + egui::vec2(80.0, 24.0);

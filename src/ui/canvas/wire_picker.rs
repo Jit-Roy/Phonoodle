@@ -414,42 +414,46 @@ pub(super) fn show_wire_drop_picker(
                                     w.inactive.fg_stroke.color = Color32::WHITE;
                                     w.hovered.fg_stroke.color = Color32::WHITE;
                                     w.active.fg_stroke.color = Color32::WHITE;
-                                    let s = &mut ui.spacing_mut().scroll;
-                                    s.floating = false;
-                                    s.bar_width = 6.0;
-                                    s.bar_inner_margin = 4.0;
-                                    s.bar_outer_margin = 2.0;
-                                    s.dormant_handle_opacity = 0.55;
-                                    s.active_handle_opacity = 0.90;
-                                    s.interact_handle_opacity = 1.0;
+                                    // Inherit VS Code-style hover overlay scrollbar from theme
+                                    // (floating: true, floating_allocated_width: 0.0, dormant opacity 0)
+                                    // so switching categories never changes row widths or leaves a bar.
                                     ScrollArea::vertical()
                                         .id_salt("wire_drop_picker_list")
                                         .max_height(body_h)
                                         .auto_shrink([false, false])
                                         .show(ui, |ui| {
-                                            ui.spacing_mut().item_spacing.y = 2.0;
-                                            if specs.is_empty() {
-                                                ui.add_space(28.0);
-                                                ui.centered_and_justified(|ui| {
-                                                    ui.label(
-                                                        RichText::new("No matching compatible nodes")
-                                                            .size(12.0)
-                                                            .color(TEXT_MUTED),
-                                                    );
-                                                });
-                                            } else {
-                                                for (idx, spec) in specs.iter().enumerate() {
-                                                    if show_wire_picker_node_row(
-                                                        ui,
-                                                        *spec,
-                                                        idx == picker.selected_idx,
-                                                    )
-                                                    .clicked()
-                                                    {
-                                                        chosen = Some(spec.node_type);
+                                            Frame::NONE
+                                                .inner_margin(Margin {
+                                                    left: 0,
+                                                    right: 10,
+                                                    top: 0,
+                                                    bottom: 0,
+                                                })
+                                                .show(ui, |ui| {
+                                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                                    if specs.is_empty() {
+                                                        ui.add_space(28.0);
+                                                        ui.centered_and_justified(|ui| {
+                                                            ui.label(
+                                                                RichText::new("No matching compatible nodes")
+                                                                    .size(12.0)
+                                                                    .color(TEXT_MUTED),
+                                                            );
+                                                        });
+                                                    } else {
+                                                        for (idx, spec) in specs.iter().enumerate() {
+                                                            if show_wire_picker_node_row(
+                                                                ui,
+                                                                *spec,
+                                                                idx == picker.selected_idx,
+                                                            )
+                                                            .clicked()
+                                                            {
+                                                                chosen = Some(spec.node_type);
+                                                            }
+                                                        }
                                                     }
-                                                }
-                                            }
+                                                });
                                         });
                                 });
                             });

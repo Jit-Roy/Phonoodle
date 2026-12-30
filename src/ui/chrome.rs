@@ -307,11 +307,11 @@ fn show_menus_inner(
     });
 
     ui.menu_button(RichText::new("View").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(176.0);
+        ui.set_width(184.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         if MenuItem::new("Zoom In")
             .icon(UiIcon::ZoomIn)
-            .enabled(has_tab)
+            .shortcut("Ctrl++")
             .ui(ui)
             .clicked()
         {
@@ -320,7 +320,7 @@ fn show_menus_inner(
         }
         if MenuItem::new("Zoom Out")
             .icon(UiIcon::ZoomOut)
-            .enabled(has_tab)
+            .shortcut("Ctrl+-")
             .ui(ui)
             .clicked()
         {
@@ -330,7 +330,6 @@ fn show_menus_inner(
         if MenuItem::new("Reset View")
             .icon(UiIcon::ZoomFit)
             .shortcut("Ctrl+0")
-            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {

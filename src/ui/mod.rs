@@ -418,22 +418,26 @@ impl PhonoodleApp {
                 self.mark_cache_dirty();
             }
             TitlebarCommand::ZoomIn => {
-                if let Some(tab) = self.current_tab_mut() {
-                    tab.zoom_by(1.15);
-                    self.mark_cache_dirty();
-                }
+                egui::gui_zoom::zoom_in(ctx);
+                let next = ctx.options(|o| o.zoom_factor).clamp(0.5, 2.5);
+                ctx.set_zoom_factor(next);
+                self.ui_state.ui_zoom_factor = next;
+                self.mark_cache_dirty();
             }
             TitlebarCommand::ZoomOut => {
-                if let Some(tab) = self.current_tab_mut() {
-                    tab.zoom_by(1.0 / 1.15);
-                    self.mark_cache_dirty();
-                }
+                egui::gui_zoom::zoom_out(ctx);
+                let next = ctx.options(|o| o.zoom_factor).clamp(0.5, 2.5);
+                ctx.set_zoom_factor(next);
+                self.ui_state.ui_zoom_factor = next;
+                self.mark_cache_dirty();
             }
             TitlebarCommand::ZoomFit => {
+                ctx.set_zoom_factor(1.0);
+                self.ui_state.ui_zoom_factor = 1.0;
                 if let Some(tab) = self.current_tab_mut() {
                     tab.zoom_fit();
-                    self.mark_cache_dirty();
                 }
+                self.mark_cache_dirty();
             }
             TitlebarCommand::RefreshDevices => {
                 if let Some(tab) = self.current_tab_mut() {
@@ -1298,7 +1302,7 @@ impl PhonoodleApp {
             {
                 self.mark_cache_dirty();
             }
-            let cur_ui_zoom = ctx.zoom_factor().clamp(0.5, 2.5);
+            let cur_ui_zoom = ctx.options(|o| o.zoom_factor).clamp(0.5, 2.5);
             if (cur_ui_zoom - self.ui_state.ui_zoom_factor).abs() > 0.001 {
                 self.ui_state.ui_zoom_factor = cur_ui_zoom;
                 self.mark_cache_dirty();
@@ -1329,7 +1333,7 @@ impl PhonoodleApp {
             }
         } else {
             self.last_minimap_rect = egui::Rect::NOTHING;
-            let cur_ui_zoom = ctx.zoom_factor().clamp(0.5, 2.5);
+            let cur_ui_zoom = ctx.options(|o| o.zoom_factor).clamp(0.5, 2.5);
             if (cur_ui_zoom - self.ui_state.ui_zoom_factor).abs() > 0.001 {
                 self.ui_state.ui_zoom_factor = cur_ui_zoom;
                 self.mark_cache_dirty();
