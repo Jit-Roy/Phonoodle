@@ -313,7 +313,7 @@ fn show_canvas_minimap(
         return;
     }
 
-    const EXPANDED_H: f32 = 142.0;
+    const EXPANDED_H: f32 = 148.0;
     const COLLAPSED_H: f32 = 38.0;
 
     let box_h = if collapsed { COLLAPSED_H } else { EXPANDED_H };
@@ -328,12 +328,17 @@ fn show_canvas_minimap(
                 .stroke(Stroke::new(1.0, BORDER_STRONG))
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(if collapsed {
-                    Margin::symmetric(10, 6)
+                    Margin {
+                        left: 10,
+                        right: 4,
+                        top: 6,
+                        bottom: 6,
+                    }
                 } else {
-                    Margin::symmetric(10, 8)
+                    Margin::same(10)
                 })
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                     if collapsed {
                         show_minimap_collapsed_bar(ui, action);
                     } else {
@@ -413,7 +418,7 @@ fn show_centered_minimap_button(
 
 fn show_minimap_collapsed_bar(ui: &mut Ui, action: &mut CanvasAction) {
     ui.allocate_ui_with_layout(
-        Vec2::new(104.0, 26.0),
+        Vec2::new(98.0, 26.0),
         egui::Layout::left_to_right(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -424,20 +429,19 @@ fn show_minimap_collapsed_bar(ui: &mut Ui, action: &mut CanvasAction) {
                     .size(12.0)
                     .color(TEXT_PRIMARY),
             );
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                if show_centered_minimap_button(
-                    ui,
-                    "Expand Minimap",
-                    "Expand Minimap",
-                    Color32::TRANSPARENT,
-                    Color32::TRANSPARENT,
-                    MinimapBtnVisual::Icon(UiIcon::ChevronDown, 12.0),
-                )
-                .clicked()
-                {
-                    action.toggle_minimap_requested = true;
-                }
-            });
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if show_centered_minimap_button(
+                ui,
+                "Expand Minimap",
+                "Expand Minimap",
+                Color32::TRANSPARENT,
+                Color32::TRANSPARENT,
+                MinimapBtnVisual::Icon(UiIcon::ChevronDown, 12.0),
+            )
+            .clicked()
+            {
+                action.toggle_minimap_requested = true;
+            }
         },
     );
 }
@@ -544,21 +548,7 @@ fn show_minimap_expanded_panel(
     let Some(plot_resp) = plot_resp else {
         return;
     };
-    let drag_bounds_id = ui.make_persistent_id("canvas_minimap_drag_bounds");
-    let world_bounds = if plot_resp.dragged() {
-        ui.ctx()
-            .data(|d| d.get_temp::<Rect>(drag_bounds_id))
-            .unwrap_or_else(|| minimap_world_bounds(canvas_rect, tab))
-    } else {
-        let bounds = minimap_world_bounds(canvas_rect, tab);
-        if plot_resp.drag_started() {
-            ui.ctx().data_mut(|d| d.insert_temp(drag_bounds_id, bounds));
-        }
-        bounds
-    };
-    if !plot_resp.dragged() {
-        ui.ctx().data_mut(|d| d.remove::<Rect>(drag_bounds_id));
-    }
+    let world_bounds = minimap_world_bounds(tab);
 
     let inner = plot_rect.shrink(6.0);
     let scale = (inner.width() / world_bounds.width().max(1.0))
@@ -575,10 +565,11 @@ fn show_minimap_expanded_panel(
     draw_minimap_contents(ui, plot_rect, canvas_rect, tab, map_origin, scale);
 }
 
-fn minimap_world_bounds(canvas_rect: Rect, tab: &WorkflowTabState) -> Rect {
-    let vp_min = screen_to_world(canvas_rect, &tab.view, canvas_rect.min);
-    let vp_max = screen_to_world(canvas_rect, &tab.view, canvas_rect.max);
-    let mut bounds = Rect::from_min_max(vp_min, vp_max);
+fn minimap_world_bounds(tab: &WorkflowTabState) -> Rect {
+    if tab.project.nodes.is_empty() {
+        return Rect::from_center_size(Pos2::ZERO, Vec2::new(2600.0, 1450.0));
+    }
+    let mut bounds = Rect::NOTHING;
     for (id, node) in &tab.project.nodes {
         let (w, h) = estimate_node_size_with_devices(
             node,
@@ -588,13 +579,13 @@ fn minimap_world_bounds(canvas_rect: Rect, tab: &WorkflowTabState) -> Rect {
         let nrect = Rect::from_min_size(Pos2::new(node.x, node.y), Vec2::new(w, h));
         bounds = bounds.union(nrect);
     }
-    let min_span = Vec2::new(900.0, 560.0);
     let cur = bounds.size();
-    let expand = Vec2::new(
-        ((min_span.x - cur.x).max(0.0) * 0.5) + cur.x * 0.08,
-        ((min_span.y - cur.y).max(0.0) * 0.5) + cur.y * 0.08,
+    let min_span = Vec2::new(1800.0, 1000.0);
+    let pad = Vec2::new(
+        ((min_span.x - cur.x).max(0.0) * 0.5) + cur.x.max(400.0) * 0.35,
+        ((min_span.y - cur.y).max(0.0) * 0.5) + cur.y.max(250.0) * 0.35,
     );
-    bounds.expand2(expand)
+    bounds.expand2(pad)
 }
 
 fn draw_minimap_contents(
