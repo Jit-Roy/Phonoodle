@@ -8,7 +8,7 @@ use crate::core::{
 };
 
 use crate::ui::icons::{UiIcon, node_icon_image, ui_icon_image};
-use crate::ui::state::{DeviceFilter, PaletteDragPayload, WorkflowTabState};
+use crate::ui::state::{DeviceFilter, PaletteDragPayload, PaletteStateMut, WorkflowTabState};
 use crate::ui::theme::{
     ACCENT_AMBER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED, BG_STATUS_BAR, BG_SURFACE,
     BG_SURFACE_CARD, BG_TERMINAL_BODY, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE,
@@ -141,7 +141,7 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
 /// Renders the left collapsible sidebar matching the active Activity Bar item (`Nodes`, `Devices`, `Apps`).
 pub fn show_palette_panel(
     ui: &mut Ui,
-    tab: &mut WorkflowTabState,
+    palette: PaletteStateMut<'_>,
     ui_state: &mut UiStateCache,
     active_drag: &mut Option<PaletteDragPayload>,
 ) -> PanelAction {
@@ -212,9 +212,9 @@ pub fn show_palette_panel(
                 .show(ui, |ui| match ui_state.palette_tab {
                     0 => show_palette_search_filter_row(
                         ui,
-                        &mut tab.node_filter_text,
+                        palette.node_filter_text,
                         "Search Nodes...",
-                        &mut tab.node_category_filter,
+                        palette.node_category_filter,
                         None,
                         "Filter Category",
                         &[
@@ -226,9 +226,9 @@ pub fn show_palette_panel(
                     ),
                     1 => show_palette_search_filter_row(
                         ui,
-                        &mut tab.device_filter_text,
+                        palette.device_filter_text,
                         "Search Devices...",
-                        &mut tab.device_filter,
+                        palette.device_filter,
                         None,
                         "Filter Devices",
                         &[
@@ -241,9 +241,9 @@ pub fn show_palette_panel(
                     ),
                     _ => show_palette_search_filter_row(
                         ui,
-                        &mut tab.app_filter_text,
+                        palette.app_filter_text,
                         "Search Apps / PID...",
-                        &mut tab.apps_audio_only,
+                        palette.apps_audio_only,
                         false,
                         "Filter Apps",
                         &[(false, "All"), (true, "Audio Processes Only")],
@@ -270,9 +270,9 @@ pub fn show_palette_panel(
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 match ui_state.palette_tab {
-                                    0 => show_nodes_tab(ui, tab, &mut action, active_drag),
-                                    1 => show_devices_tab(ui, tab, &mut action, active_drag),
-                                    _ => show_apps_tab(ui, tab, &mut action, active_drag),
+                                    0 => show_nodes_tab(ui, &palette, &mut action, active_drag),
+                                    1 => show_devices_tab(ui, &palette, &mut action, active_drag),
+                                    _ => show_apps_tab(ui, &palette, &mut action, active_drag),
                                 }
                                 ui.add_space(4.0);
                             });
@@ -391,14 +391,14 @@ fn show_palette_search_filter_row<T: Copy + PartialEq>(
 
 fn show_nodes_tab(
     ui: &mut Ui,
-    tab: &mut WorkflowTabState,
+    palette: &PaletteStateMut<'_>,
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
 
     let specs = all_node_specs();
-    let needle = tab.node_filter_text.trim().to_ascii_lowercase();
+    let needle = palette.node_filter_text.trim().to_ascii_lowercase();
     let sections = [
         ("SOURCE NODES", NodeCategory::Source),
         ("PROCESSING NODES", NodeCategory::Processing),
@@ -406,7 +406,7 @@ fn show_nodes_tab(
     ];
     let mut rendered_any = false;
     for (idx, (heading, cat)) in sections.iter().enumerate() {
-        if let Some(only) = tab.node_category_filter
+        if let Some(only) = *palette.node_category_filter
             && only != *cat
         {
             continue;
@@ -458,19 +458,19 @@ fn show_nodes_tab(
 
 fn show_devices_tab(
     ui: &mut Ui,
-    tab: &mut WorkflowTabState,
+    palette: &PaletteStateMut<'_>,
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
-    if tab.cached_devices.is_empty() {
+    if palette.cached_devices.is_empty() {
         ui.label(RichText::new("No Windows audio devices detected").color(TEXT_MUTED));
         return;
     }
-    let needle = tab.device_filter_text.trim().to_ascii_lowercase();
+    let needle = palette.device_filter_text.trim().to_ascii_lowercase();
     let mut rendered_any = false;
-    for dev in &tab.cached_devices {
-        let matches_cat = match tab.device_filter {
+    for dev in palette.cached_devices {
+        let matches_cat = match *palette.device_filter {
             None => true,
             Some(DeviceFilter::Input) => dev.flow == DataFlow::Capture,
             Some(DeviceFilter::Output) => dev.flow == DataFlow::Render,
@@ -529,16 +529,16 @@ fn show_devices_tab(
 
 fn show_apps_tab(
     ui: &mut Ui,
-    tab: &mut WorkflowTabState,
+    palette: &PaletteStateMut<'_>,
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
 
-    let needle = tab.app_filter_text.trim().to_ascii_lowercase();
-    let audio_only = tab.apps_audio_only;
+    let needle = palette.app_filter_text.trim().to_ascii_lowercase();
+    let audio_only = *palette.apps_audio_only;
 
-    let mut list: Vec<_> = tab
+    let mut list: Vec<_> = palette
         .cached_processes
         .iter()
         .filter(|p| !audio_only || p.has_audio_session)
@@ -700,7 +700,7 @@ fn render_palette_item(
 /// Renders the full-width bottom collapsible Meters / Active Connections / Logs terminal dock.
 pub fn show_terminal_panel(
     ui: &mut Ui,
-    tab: &WorkflowTabState,
+    tab: Option<&WorkflowTabState>,
     ui_state: &mut UiStateCache,
 ) -> PanelAction {
     let mut action = PanelAction::default();
@@ -823,10 +823,15 @@ pub fn show_terminal_panel(
                     ScrollArea::vertical()
                         .id_salt("terminal_scroll")
                         .auto_shrink([false, false])
-                        .show(ui, |ui| match ui_state.terminal_tab {
-                            0 => show_meters_tab(ui, tab),
-                            1 => show_connections_tab(ui, tab, &mut action),
-                            _ => show_logs_tab(ui, tab),
+                        .show(ui, |ui| match (ui_state.terminal_tab, tab) {
+                            (0, Some(t)) => show_meters_tab(ui, t),
+                            (0, None) => show_terminal_empty_state(ui, "No nodes in workflow"),
+                            (1, Some(t)) => show_connections_tab(ui, t, &mut action),
+                            (1, None) => {
+                                show_terminal_empty_state(ui, "No active wires connected")
+                            }
+                            (_, Some(t)) => show_logs_tab(ui, t),
+                            (_, None) => show_terminal_empty_state(ui, "No engine logs yet"),
                         });
                 });
             });
@@ -1069,24 +1074,28 @@ fn show_logs_tab(ui: &mut Ui, tab: &WorkflowTabState) {
 /// Renders the bottom compact status strip matching Python `BottomToggleStrip`.
 pub fn show_status_bar(
     ui: &mut Ui,
-    tab: &WorkflowTabState,
+    tab: Option<&WorkflowTabState>,
     bg_running_tabs: usize,
     transient_status: Option<&str>,
 ) {
-    let st = &tab.stats;
-    let state_word = if st.running { "Running" } else { "Stopped" };
-    let bg_suffix = if bg_running_tabs > 0 {
-        let s = if bg_running_tabs == 1 { "" } else { "s" };
-        format!("  •  {bg_running_tabs} bg tab{s} running")
+    let status_text = if let Some(tab) = tab {
+        let st = &tab.stats;
+        let state_word = if st.running { "Running" } else { "Stopped" };
+        let bg_suffix = if bg_running_tabs > 0 {
+            let s = if bg_running_tabs == 1 { "" } else { "s" };
+            format!("  •  {bg_running_tabs} bg tab{s} running")
+        } else {
+            String::new()
+        };
+        format!(
+            "Engine {state_word}  •  {} Hz  •  {} nodes  •  Blocks: {}{bg_suffix}",
+            st.sample_rate.max(48_000),
+            tab.project.nodes.len(),
+            st.processed_blocks
+        )
     } else {
-        String::new()
+        "No workflow open  •  Ready".to_owned()
     };
-    let status_text = format!(
-        "Engine {state_word}  •  {} Hz  •  {} nodes  •  Blocks: {}{bg_suffix}",
-        st.sample_rate.max(48_000),
-        tab.project.nodes.len(),
-        st.processed_blocks
-    );
 
     Frame::NONE
         .fill(BG_STATUS_BAR)

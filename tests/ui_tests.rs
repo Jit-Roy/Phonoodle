@@ -1657,4 +1657,44 @@ fn ctrl_zoom_updates_cache_state_and_hand_cursor_is_20px() {
     assert_eq!(img.size, [20, 20]);
 }
 
+#[test]
+fn close_all_tabs_opens_empty_workspace_with_templates() {
+    let mut harness = test_harness();
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), 1);
+
+    // Closing the last clean tab removes all tabs and shows the Empty Workspace launcher
+    harness.get_by_label("Close Untitled Workflow").click();
+    settle(&mut harness);
+    assert!(
+        harness.state().tabs.is_empty(),
+        "expected closing last tab to leave 0 tabs open"
+    );
+    assert!(has_label(&harness, "Empty workflow"));
+    assert!(has_label(&harness, "Start from scratch"));
+    assert!(has_label(&harness, "Starter templates"));
+    assert!(has_label(&harness, "App Audio to Virtual Cable"));
+    assert!(has_label(&harness, "Desktop Audio Splitter"));
+    assert!(has_label(&harness, "No workflow open  •  Ready"));
+
+    // Clicking "Empty workflow" creates a fresh blank workflow tab
+    harness.get_by_label("Empty workflow").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), 1);
+    assert_eq!(harness.state().tabs[0].title, "Untitled Workflow");
+
+    // Closing via Ctrl+W returns to Empty Workspace launcher again
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::W);
+    settle(&mut harness);
+    assert!(harness.state().tabs.is_empty());
+
+    // Clicking a starter template spawns a pre-wired workflow tab
+    harness.get_by_label("Desktop Audio Splitter").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs.len(), 1);
+    assert_eq!(harness.state().tabs[0].title, "Desktop Audio Splitter");
+    assert_eq!(harness.state().tabs[0].project.nodes.len(), 4);
+    assert_eq!(harness.state().tabs[0].project.connections.len(), 3);
+}
+
 

@@ -169,7 +169,67 @@ pub struct WorkflowTabState {
     pub missing_devices_notice: Option<String>,
 }
 
+/// Borrowed filter & catalog view passed to [`crate::ui::panels::show_palette_panel`],
+/// shared seamlessly whether a workflow tab is open or all tabs are closed.
+pub struct PaletteStateMut<'a> {
+    pub node_filter_text: &'a mut String,
+    pub node_category_filter: &'a mut Option<NodeCategory>,
+    pub device_filter_text: &'a mut String,
+    pub device_filter: &'a mut Option<DeviceFilter>,
+    pub app_filter_text: &'a mut String,
+    pub apps_audio_only: &'a mut bool,
+    pub cached_devices: &'a [DeviceInfo],
+    pub cached_processes: &'a [ProcessInfo],
+}
+
+/// Standalone palette filter & catalog cache used when no workflow tab is open.
+#[derive(Clone, Debug, Default)]
+pub struct IdlePaletteState {
+    pub node_filter_text: String,
+    pub node_category_filter: Option<NodeCategory>,
+    pub device_filter_text: String,
+    pub device_filter: Option<DeviceFilter>,
+    pub app_filter_text: String,
+    pub apps_audio_only: bool,
+    pub cached_devices: Vec<DeviceInfo>,
+    pub cached_processes: Vec<ProcessInfo>,
+}
+
+impl IdlePaletteState {
+    pub fn palette_state_mut(&mut self) -> PaletteStateMut<'_> {
+        PaletteStateMut {
+            node_filter_text: &mut self.node_filter_text,
+            node_category_filter: &mut self.node_category_filter,
+            device_filter_text: &mut self.device_filter_text,
+            device_filter: &mut self.device_filter,
+            app_filter_text: &mut self.app_filter_text,
+            apps_audio_only: &mut self.apps_audio_only,
+            cached_devices: &self.cached_devices,
+            cached_processes: &self.cached_processes,
+        }
+    }
+
+    pub fn refresh_catalogs(&mut self) {
+        let probe = PhonoodleEngine::new(48_000, 480);
+        self.cached_devices = probe.enumerate_devices();
+        self.cached_processes = probe.enumerate_processes();
+    }
+}
+
 impl WorkflowTabState {
+    pub fn palette_state_mut(&mut self) -> PaletteStateMut<'_> {
+        PaletteStateMut {
+            node_filter_text: &mut self.node_filter_text,
+            node_category_filter: &mut self.node_category_filter,
+            device_filter_text: &mut self.device_filter_text,
+            device_filter: &mut self.device_filter,
+            app_filter_text: &mut self.app_filter_text,
+            apps_audio_only: &mut self.apps_audio_only,
+            cached_devices: &self.cached_devices,
+            cached_processes: &self.cached_processes,
+        }
+    }
+
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
         let engine = Arc::new(PhonoodleEngine::new(48_000, 480));

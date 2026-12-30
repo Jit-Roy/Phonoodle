@@ -2,6 +2,7 @@
 
 pub mod canvas;
 pub mod chrome;
+pub mod empty_state;
 pub mod icons;
 pub mod panels;
 pub mod state;
@@ -19,13 +20,16 @@ use web_time::{Duration, Instant};
 
 use crate::ui::canvas::show_patchbay_canvas;
 use crate::ui::chrome::{TitlebarCommand, show_title_bar, show_workflow_tab_bar};
+use crate::ui::empty_state::{
+    EmptyStateAction, StarterTemplateId, build_starter_template_tab, show_empty_workspace,
+};
 use crate::ui::icons::{UiIcon, ui_icon_image};
 use crate::ui::panels::{
     show_activity_bar, show_palette_panel, show_status_bar, show_terminal_panel,
 };
 use crate::ui::state::{
-    ClipboardData, PaletteDragPayload, WorkflowTabState, load_initial_studio_state,
-    persist_studio_state,
+    ClipboardData, IdlePaletteState, PaletteDragPayload, WorkflowTabState,
+    load_initial_studio_state, persist_studio_state,
 };
 use crate::ui::theme::{
     ACCENT_AMBER, ACCENT_AMBER_HOVER, BG_ACTIVITY_BAR, BG_CHROME, BG_HOVER, BG_PRESSED,
@@ -49,6 +53,8 @@ pub struct PhonoodleApp {
     status_toast: Option<(String, Instant)>,
     missing_devices_modal: Option<String>,
     startup_frames: u8,
+    idle_palette: IdlePaletteState,
+    empty_search_query: String,
     pub last_activity_rect: egui::Rect,
     pub last_palette_rect: egui::Rect,
     pub last_tabbar_rect: egui::Rect,
@@ -74,8 +80,10 @@ impl PhonoodleApp {
         let mut app = Self::new_with_initial_state(load_initial_studio_state());
         cc.egui_ctx
             .set_zoom_factor(app.ui_state.ui_zoom_factor.clamp(0.5, 2.5));
-        if let Some(path) = startup_path {
-            if let Err(err) = app.current_tab_mut().load_from_path(path) {
+        if let Some(path) = startup_path
+            && let Some(tab) = app.current_tab_mut()
+        {
+            if let Err(err) = tab.load_from_path(path) {
                 app.set_toast(format!("Failed to open workflow: {err}"));
             } else {
                 app.mark_cache_dirty();
@@ -96,6 +104,14 @@ impl PhonoodleApp {
 
     fn new_with_initial_state(initial: (Vec<WorkflowTabState>, usize, UiStateCache)) -> Self {
         let (tabs, active_tab, ui_state) = initial;
+        let idle_palette = tabs
+            .get(active_tab)
+            .or_else(|| tabs.first())
+            .map_or_else(IdlePaletteState::default, |t| IdlePaletteState {
+                cached_devices: t.cached_devices.clone(),
+                cached_processes: t.cached_processes.clone(),
+                ..IdlePaletteState::default()
+            });
         Self {
             tabs,
             active_tab,
@@ -110,6 +126,8 @@ impl PhonoodleApp {
             status_toast: None,
             missing_devices_modal: None,
             startup_frames: 0,
+            idle_palette,
+            empty_search_query: String::new(),
             last_activity_rect: egui::Rect::NOTHING,
             last_palette_rect: egui::Rect::NOTHING,
             last_tabbar_rect: egui::Rect::NOTHING,
@@ -120,12 +138,57 @@ impl PhonoodleApp {
         }
     }
 
-    fn current_tab(&self) -> &WorkflowTabState {
-        &self.tabs[self.active_tab]
+    fn current_tab(&self) -> Option<&WorkflowTabState> {
+        self.tabs.get(self.active_tab)
     }
 
-    fn current_tab_mut(&mut self) -> &mut WorkflowTabState {
-        &mut self.tabs[self.active_tab]
+    fn current_tab_mut(&mut self) -> Option<&mut WorkflowTabState> {
+        self.tabs.get_mut(self.active_tab)
+    }
+
+    fn open_new_blank_tab(&mut self) {
+        let next_title = self.next_untitled_workflow_title(None);
+        self.tabs.push(WorkflowTabState::new(next_title));
+        self.active_tab = self.tabs.len() - 1;
+        self.mark_cache_dirty();
+    }
+
+    fn create_tab_from_template(&mut self, id: StarterTemplateId) {
+        let mut tab = build_starter_template_tab(
+            id,
+            &self.idle_palette.cached_devices,
+            &self.idle_palette.cached_processes,
+        );
+        let base_title = tab.title.clone();
+        if self.tabs.iter().any(|t| t.title == base_title) {
+            let mut n = 2usize;
+            while self
+                .tabs
+                .iter()
+                .any(|t| t.title == format!("{base_title} {n}"))
+            {
+                n += 1;
+            }
+            tab.title = format!("{base_title} {n}");
+        }
+        self.tabs.push(tab);
+        self.active_tab = self.tabs.len() - 1;
+        self.mark_cache_dirty();
+    }
+
+    fn handle_empty_state_action(&mut self, ctx: &egui::Context, action: EmptyStateAction) {
+        match action {
+            EmptyStateAction::None => {}
+            EmptyStateAction::NewWorkflow => self.open_new_blank_tab(),
+            EmptyStateAction::ImportWorkflow => self.open_file_dialog(),
+            EmptyStateAction::RefreshDevices => {
+                self.execute_command(ctx, TitlebarCommand::RefreshDevices);
+            }
+            EmptyStateAction::CreateFromTemplate(tpl) => {
+                self.empty_search_query.clear();
+                self.create_tab_from_template(tpl);
+            }
+        }
     }
 
     fn mark_cache_dirty(&mut self) {
@@ -240,10 +303,7 @@ impl PhonoodleApp {
         match cmd {
             TitlebarCommand::None => {}
             TitlebarCommand::NewTab => {
-                let next_title = self.next_untitled_workflow_title(None);
-                self.tabs.push(WorkflowTabState::new(next_title));
-                self.active_tab = self.tabs.len() - 1;
-                self.mark_cache_dirty();
+                self.open_new_blank_tab();
             }
             TitlebarCommand::SwitchTab(idx) => {
                 if idx < self.tabs.len() {
@@ -291,53 +351,77 @@ impl PhonoodleApp {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             TitlebarCommand::Undo => {
-                self.current_tab_mut().undo_edit();
-                self.mark_cache_dirty();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.undo_edit();
+                    self.mark_cache_dirty();
+                }
             }
             TitlebarCommand::Redo => {
-                self.current_tab_mut().redo_edit();
-                self.mark_cache_dirty();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.redo_edit();
+                    self.mark_cache_dirty();
+                }
             }
-            TitlebarCommand::SelectAll => self.current_tab_mut().select_all(),
+            TitlebarCommand::SelectAll => {
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.select_all();
+                }
+            }
             TitlebarCommand::Copy => {
-                if let Some(clip) = self.current_tab().copy_selected() {
+                if let Some(clip) = self.current_tab().and_then(WorkflowTabState::copy_selected) {
                     let count = clip.nodes.len();
                     self.clipboard = Some(clip);
                     self.set_toast(format!("Copied {count} node(s)"));
                 }
             }
             TitlebarCommand::Paste => {
-                if let Some(clip) = self.clipboard.clone() {
-                    self.current_tab_mut().paste_clipboard(&clip);
+                if let Some(clip) = self.clipboard.clone()
+                    && let Some(tab) = self.current_tab_mut()
+                {
+                    tab.paste_clipboard(&clip);
                     self.mark_cache_dirty();
                 }
             }
             TitlebarCommand::DeleteSelected => {
-                self.current_tab_mut().delete_selected();
-                self.mark_cache_dirty();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.delete_selected();
+                    self.mark_cache_dirty();
+                }
             }
             TitlebarCommand::ToggleTerminal => {
                 self.ui_state.terminal_visible = !self.ui_state.terminal_visible;
                 self.mark_cache_dirty();
             }
             TitlebarCommand::ZoomIn => {
-                self.current_tab_mut().zoom_by(1.15);
-                self.mark_cache_dirty();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.zoom_by(1.15);
+                    self.mark_cache_dirty();
+                }
             }
             TitlebarCommand::ZoomOut => {
-                self.current_tab_mut().zoom_by(1.0 / 1.15);
-                self.mark_cache_dirty();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.zoom_by(1.0 / 1.15);
+                    self.mark_cache_dirty();
+                }
             }
             TitlebarCommand::ZoomFit => {
-                self.current_tab_mut().zoom_fit();
-                self.mark_cache_dirty();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.zoom_fit();
+                    self.mark_cache_dirty();
+                }
             }
             TitlebarCommand::RefreshDevices => {
-                self.current_tab_mut().refresh_catalogs(true);
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.refresh_catalogs(true);
+                } else {
+                    self.idle_palette.refresh_catalogs();
+                }
                 self.set_toast("Refreshed Windows audio devices & applications");
             }
             TitlebarCommand::ToggleEngine => {
-                self.current_tab_mut().toggle_engine();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.toggle_engine();
+                }
             }
         }
     }
@@ -414,19 +498,14 @@ impl PhonoodleApp {
         if idx >= self.tabs.len() {
             return;
         }
-        if self.tabs.len() == 1 {
-            let fresh_title = self.next_untitled_workflow_title(Some(0));
-            let prev = std::mem::replace(&mut self.tabs[0], WorkflowTabState::new(fresh_title));
-            prev.engine.player_stop_all();
-            prev.engine.stop();
-            self.active_tab = 0;
-            self.mark_cache_dirty();
-            return;
-        }
         let removed = self.tabs.remove(idx);
         removed.engine.player_stop_all();
         removed.engine.stop();
-        if self.active_tab >= self.tabs.len() {
+        if self.tabs.is_empty() {
+            self.idle_palette.cached_devices = removed.cached_devices;
+            self.idle_palette.cached_processes = removed.cached_processes;
+            self.active_tab = 0;
+        } else if self.active_tab >= self.tabs.len() {
             self.active_tab = self.tabs.len() - 1;
         }
         self.mark_cache_dirty();
@@ -439,10 +518,21 @@ impl PhonoodleApp {
         else {
             return;
         };
-        if let Err(err) = self.current_tab_mut().load_from_path(path) {
-            self.set_toast(format!("Failed to open workflow: {err}"));
+        if let Some(tab) = self.current_tab_mut() {
+            if let Err(err) = tab.load_from_path(path) {
+                self.set_toast(format!("Failed to open workflow: {err}"));
+            } else {
+                self.mark_cache_dirty();
+            }
         } else {
-            self.mark_cache_dirty();
+            let mut imported = WorkflowTabState::new("Untitled Workflow");
+            if let Err(err) = imported.load_from_path(path) {
+                self.set_toast(format!("Failed to open workflow: {err}"));
+            } else {
+                self.tabs.push(imported);
+                self.active_tab = self.tabs.len() - 1;
+                self.mark_cache_dirty();
+            }
         }
     }
 
@@ -920,9 +1010,14 @@ impl PhonoodleApp {
                 .show_separator_line(false)
                 .frame(Frame::NONE.fill(BG_WINDOW).inner_margin(Margin::ZERO))
                 .show(ui, |ui| {
+                    let palette = if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        tab.palette_state_mut()
+                    } else {
+                        self.idle_palette.palette_state_mut()
+                    };
                     let act = show_palette_panel(
                         ui,
-                        &mut self.tabs[self.active_tab],
+                        palette,
                         &mut self.ui_state,
                         &mut self.active_drag,
                     );
@@ -940,13 +1035,21 @@ impl PhonoodleApp {
                 self.mark_cache_dirty();
             }
             if let Some(payload) = act.add_to_canvas {
-                let center = self.current_tab().view.center.to_pos2();
-                self.current_tab_mut()
-                    .add_node_at(payload, Pos2::new(center.x - 130.0, center.y - 40.0));
-                self.mark_cache_dirty();
+                if self.tabs.is_empty() {
+                    self.open_new_blank_tab();
+                }
+                if let Some(tab) = self.current_tab_mut() {
+                    let center = tab.view.center.to_pos2();
+                    tab.add_node_at(payload, Pos2::new(center.x - 130.0, center.y - 40.0));
+                    self.mark_cache_dirty();
+                }
             }
             if act.refresh_requested {
-                self.current_tab_mut().refresh_catalogs(true);
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.refresh_catalogs(true);
+                } else {
+                    self.idle_palette.refresh_catalogs();
+                }
             }
         } else {
             self.last_palette_rect = egui::Rect::NOTHING;
@@ -972,7 +1075,7 @@ impl PhonoodleApp {
                     .inner_margin(Margin::ZERO),
             )
             .show(ui, |ui| {
-                show_terminal_panel(ui, &self.tabs[self.active_tab], &mut self.ui_state)
+                show_terminal_panel(ui, self.tabs.get(self.active_tab), &mut self.ui_state)
             });
         ui.visuals_mut().widgets.hovered.fg_stroke = prev_hov;
         ui.visuals_mut().widgets.active.fg_stroke = prev_act;
@@ -987,8 +1090,9 @@ impl PhonoodleApp {
             self.ui_state.terminal_visible = false;
             self.mark_cache_dirty();
         }
-        if let Some((sn, sp, dn, dp)) = act.disconnect {
-            let tab = self.current_tab_mut();
+        if let Some((sn, sp, dn, dp)) = act.disconnect
+            && let Some(tab) = self.current_tab_mut()
+        {
             let before = tab.project.clone();
             tab.project.remove_connection(ConnectionModel {
                 src_node: sn,
@@ -1007,9 +1111,11 @@ impl PhonoodleApp {
         ctx.set_cursor_image(None);
         if self.last_poll.elapsed() >= Duration::from_millis(60) {
             self.last_poll = Instant::now();
-            self.current_tab_mut().poll_runtime();
+            if let Some(tab) = self.current_tab_mut() {
+                tab.poll_runtime();
+            }
         }
-        if self.current_tab().stats.running {
+        if self.current_tab().is_some_and(|t| t.stats.running) {
             ctx.request_repaint_after(Duration::from_millis(33));
         } else {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -1041,7 +1147,9 @@ impl PhonoodleApp {
 
         self.render_left_docks(ui);
 
-        if let Some(msg) = self.tabs[self.active_tab].status_notice.take() {
+        if let Some(tab) = self.current_tab_mut()
+            && let Some(msg) = tab.status_notice.take()
+        {
             self.set_toast(msg);
         }
         if self
@@ -1071,7 +1179,7 @@ impl PhonoodleApp {
                     .map(|(m, _)| m.as_str());
                 show_status_bar(
                     ui,
-                    &self.tabs[self.active_tab],
+                    self.tabs.get(self.active_tab),
                     bg_running,
                     transient,
                 );
@@ -1093,62 +1201,87 @@ impl PhonoodleApp {
 
         self.render_bottom_terminal(ui, can_sync_dock_sizes);
 
-        let clip_avail = self.clipboard.is_some();
-        let minimap_collapsed = self.ui_state.minimap_collapsed;
-        let hand_pan_mode = self.ui_state.canvas_hand_mode;
-        let view_before = self.tabs[self.active_tab].view;
-        let canvas_action = CentralPanel::no_frame()
-            .show(ui, |ui| {
-                show_patchbay_canvas(
-                    ui,
-                    &mut self.tabs[self.active_tab],
-                    &mut self.active_drag,
-                    clip_avail,
-                    minimap_collapsed,
-                    hand_pan_mode,
-                )
-            })
-            .inner;
-        let view_after = self.tabs[self.active_tab].view;
-        if (view_after.zoom - view_before.zoom).abs() > 1e-4
-            || (view_after.center - view_before.center).length_sq() > 1e-3
-        {
-            self.mark_cache_dirty();
-        }
-        let cur_ui_zoom = ctx.zoom_factor().clamp(0.5, 2.5);
-        if (cur_ui_zoom - self.ui_state.ui_zoom_factor).abs() > 0.001 {
-            self.ui_state.ui_zoom_factor = cur_ui_zoom;
-            self.mark_cache_dirty();
-        }
-        self.last_minimap_rect = canvas_action.minimap_rect;
-        if canvas_action.toggle_minimap_requested {
-            self.ui_state.minimap_collapsed = !self.ui_state.minimap_collapsed;
-            self.mark_cache_dirty();
-        }
-        if let Some(next_hand_mode) = canvas_action.set_hand_mode {
-            self.ui_state.canvas_hand_mode = next_hand_mode;
-            self.mark_cache_dirty();
-        }
-        if canvas_action.copy_requested {
-            self.execute_command(&ctx, TitlebarCommand::Copy);
-        }
-        if canvas_action.paste_requested {
-            self.execute_command(&ctx, TitlebarCommand::Paste);
-        }
-        if canvas_action.save_requested {
-            self.execute_command(&ctx, TitlebarCommand::SaveFile);
-        }
-        if canvas_action.refresh_requested {
-            self.execute_command(&ctx, TitlebarCommand::RefreshDevices);
-        }
-        if canvas_action.toggle_engine_requested {
-            self.execute_command(&ctx, TitlebarCommand::ToggleEngine);
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            let clip_avail = self.clipboard.is_some();
+            let minimap_collapsed = self.ui_state.minimap_collapsed;
+            let hand_pan_mode = self.ui_state.canvas_hand_mode;
+            let view_before = tab.view;
+            let canvas_action = CentralPanel::no_frame()
+                .show(ui, |ui| {
+                    show_patchbay_canvas(
+                        ui,
+                        tab,
+                        &mut self.active_drag,
+                        clip_avail,
+                        minimap_collapsed,
+                        hand_pan_mode,
+                    )
+                })
+                .inner;
+            let view_after = self.tabs[self.active_tab].view;
+            if (view_after.zoom - view_before.zoom).abs() > 1e-4
+                || (view_after.center - view_before.center).length_sq() > 1e-3
+            {
+                self.mark_cache_dirty();
+            }
+            let cur_ui_zoom = ctx.zoom_factor().clamp(0.5, 2.5);
+            if (cur_ui_zoom - self.ui_state.ui_zoom_factor).abs() > 0.001 {
+                self.ui_state.ui_zoom_factor = cur_ui_zoom;
+                self.mark_cache_dirty();
+            }
+            self.last_minimap_rect = canvas_action.minimap_rect;
+            if canvas_action.toggle_minimap_requested {
+                self.ui_state.minimap_collapsed = !self.ui_state.minimap_collapsed;
+                self.mark_cache_dirty();
+            }
+            if let Some(next_hand_mode) = canvas_action.set_hand_mode {
+                self.ui_state.canvas_hand_mode = next_hand_mode;
+                self.mark_cache_dirty();
+            }
+            if canvas_action.copy_requested {
+                self.execute_command(&ctx, TitlebarCommand::Copy);
+            }
+            if canvas_action.paste_requested {
+                self.execute_command(&ctx, TitlebarCommand::Paste);
+            }
+            if canvas_action.save_requested {
+                self.execute_command(&ctx, TitlebarCommand::SaveFile);
+            }
+            if canvas_action.refresh_requested {
+                self.execute_command(&ctx, TitlebarCommand::RefreshDevices);
+            }
+            if canvas_action.toggle_engine_requested {
+                self.execute_command(&ctx, TitlebarCommand::ToggleEngine);
+            }
+        } else {
+            self.last_minimap_rect = egui::Rect::NOTHING;
+            let cur_ui_zoom = ctx.zoom_factor().clamp(0.5, 2.5);
+            if (cur_ui_zoom - self.ui_state.ui_zoom_factor).abs() > 0.001 {
+                self.ui_state.ui_zoom_factor = cur_ui_zoom;
+                self.mark_cache_dirty();
+            }
+            let (empty_action, empty_rect) = CentralPanel::no_frame()
+                .show(ui, |ui| show_empty_workspace(ui, &mut self.empty_search_query))
+                .inner;
+            if ctx.input(|i| i.pointer.any_released())
+                && let Some(ptr) = ctx.input(|i| i.pointer.interact_pos())
+                && empty_rect.contains(ptr)
+                && let Some(payload) = self.active_drag.take()
+            {
+                self.open_new_blank_tab();
+                if let Some(tab) = self.current_tab_mut() {
+                    tab.add_node_at(payload, Pos2::new(-115.0, -40.0));
+                }
+            }
+            self.handle_empty_state_action(&ctx, empty_action);
         }
 
         self.handle_close_guard_ui(&ctx);
         self.handle_missing_devices_modal(&ctx);
 
-        if let Some(msg) = self.tabs[self.active_tab].missing_devices_notice.take() {
+        if let Some(tab) = self.current_tab_mut()
+            && let Some(msg) = tab.missing_devices_notice.take()
+        {
             self.missing_devices_modal = Some(msg);
         }
 

@@ -71,7 +71,7 @@ pub fn show_title_bar(
                 .on_hover_text("Phonoodle Studio");
             ui.add_space(6.0);
 
-            show_menus(ui, &tabs[active_tab], has_clipboard, &mut cmd);
+            show_menus(ui, tabs.get(active_tab), has_clipboard, &mut cmd);
             drag_start_x = ui.cursor().left();
         });
     });
@@ -140,7 +140,7 @@ pub fn show_workflow_tab_bar(
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(10.0);
-            show_history_actions(ui, &tabs[active_tab], &mut cmd);
+            show_history_actions(ui, tabs.get(active_tab), &mut cmd);
         });
     });
 
@@ -150,7 +150,7 @@ pub fn show_workflow_tab_bar(
 
 fn show_menus(
     ui: &mut Ui,
-    tab: &WorkflowTabState,
+    tab: Option<&WorkflowTabState>,
     has_clipboard: bool,
     cmd: &mut TitlebarCommand,
 ) {
@@ -178,10 +178,17 @@ fn show_menus(
 
 fn show_menus_inner(
     ui: &mut Ui,
-    tab: &WorkflowTabState,
+    tab: Option<&WorkflowTabState>,
     has_clipboard: bool,
     cmd: &mut TitlebarCommand,
 ) {
+    let has_tab = tab.is_some();
+    let can_undo = tab.is_some_and(|t| t.undo.can_undo());
+    let can_redo = tab.is_some_and(|t| t.undo.can_redo());
+    let has_node_sel = tab.is_some_and(|t| !t.selected_nodes.is_empty());
+    let has_any_sel = tab.is_some_and(|t| !t.selected_nodes.is_empty() || !t.selected_conns.is_empty());
+    let running = tab.is_some_and(|t| t.stats.running);
+
     ui.menu_button(RichText::new("File").size(12.0).color(TEXT_SECONDARY), |ui| {
         ui.set_width(218.0);
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -206,6 +213,7 @@ fn show_menus_inner(
         if MenuItem::new("Save Workflow")
             .icon(UiIcon::SaveFile)
             .shortcut("Ctrl+S")
+            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {
@@ -215,6 +223,7 @@ fn show_menus_inner(
         if MenuItem::new("Save Workflow As...")
             .icon(UiIcon::SaveAs)
             .shortcut("Ctrl+Shift+S")
+            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {
@@ -224,6 +233,7 @@ fn show_menus_inner(
         if MenuItem::new("Close Workflow Tab")
             .icon(UiIcon::CloseTab)
             .shortcut("Ctrl+W")
+            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {
@@ -238,7 +248,7 @@ fn show_menus_inner(
         if MenuItem::new("Undo")
             .icon(UiIcon::Undo)
             .shortcut("Ctrl+Z")
-            .enabled(tab.undo.can_undo())
+            .enabled(can_undo)
             .ui(ui)
             .clicked()
         {
@@ -248,7 +258,7 @@ fn show_menus_inner(
         if MenuItem::new("Redo")
             .icon(UiIcon::Redo)
             .shortcut("Ctrl+Y")
-            .enabled(tab.undo.can_redo())
+            .enabled(can_redo)
             .ui(ui)
             .clicked()
         {
@@ -259,6 +269,7 @@ fn show_menus_inner(
         if MenuItem::new("Select All Nodes")
             .icon(UiIcon::SelectAll)
             .shortcut("Ctrl+A")
+            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {
@@ -267,7 +278,7 @@ fn show_menus_inner(
         }
         if MenuItem::new("Copy")
             .shortcut("Ctrl+C")
-            .enabled(!tab.selected_nodes.is_empty())
+            .enabled(has_node_sel)
             .ui(ui)
             .clicked()
         {
@@ -276,7 +287,7 @@ fn show_menus_inner(
         }
         if MenuItem::new("Paste")
             .shortcut("Ctrl+V")
-            .enabled(has_clipboard)
+            .enabled(has_tab && has_clipboard)
             .ui(ui)
             .clicked()
         {
@@ -286,7 +297,7 @@ fn show_menus_inner(
         if MenuItem::new("Delete Selected")
             .icon(UiIcon::Delete)
             .shortcut("Del")
-            .enabled(!tab.selected_nodes.is_empty() || !tab.selected_conns.is_empty())
+            .enabled(has_any_sel)
             .ui(ui)
             .clicked()
         {
@@ -301,6 +312,7 @@ fn show_menus_inner(
         if MenuItem::new("Zoom In")
             .icon(UiIcon::ZoomIn)
             .shortcut("Ctrl+=")
+            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {
@@ -310,6 +322,7 @@ fn show_menus_inner(
         if MenuItem::new("Zoom Out")
             .icon(UiIcon::ZoomOut)
             .shortcut("Ctrl+-")
+            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {
@@ -319,6 +332,7 @@ fn show_menus_inner(
         if MenuItem::new("Reset View")
             .icon(UiIcon::ZoomFit)
             .shortcut("Ctrl+0")
+            .enabled(has_tab)
             .ui(ui)
             .clicked()
         {
@@ -330,12 +344,17 @@ fn show_menus_inner(
     ui.menu_button(RichText::new("Engine").size(12.0).color(TEXT_SECONDARY), |ui| {
         ui.set_width(236.0);
         ui.spacing_mut().item_spacing.y = 2.0;
-        let (eng_icon, run_label) = if tab.stats.running {
+        let (eng_icon, run_label) = if running {
             (UiIcon::StopBtn, "Stop Audio Engine")
         } else {
             (UiIcon::PlayBtn, "Start Audio Engine")
         };
-        if MenuItem::new(run_label).icon(eng_icon).ui(ui).clicked() {
+        if MenuItem::new(run_label)
+            .icon(eng_icon)
+            .enabled(has_tab)
+            .ui(ui)
+            .clicked()
+        {
             *cmd = TitlebarCommand::ToggleEngine;
             ui.close();
         }
@@ -614,8 +633,8 @@ fn show_workflow_tabs(
     }
 }
 
-fn show_history_actions(ui: &mut Ui, tab: &WorkflowTabState, cmd: &mut TitlebarCommand) {
-    let can_redo = tab.undo.can_redo();
+fn show_history_actions(ui: &mut Ui, tab: Option<&WorkflowTabState>, cmd: &mut TitlebarCommand) {
+    let can_redo = tab.is_some_and(|t| t.undo.can_redo());
     if studio_button(
         ui,
         ButtonStyle {
@@ -639,7 +658,7 @@ fn show_history_actions(ui: &mut Ui, tab: &WorkflowTabState, cmd: &mut TitlebarC
         *cmd = TitlebarCommand::Redo;
     }
 
-    let can_undo = tab.undo.can_undo();
+    let can_undo = tab.is_some_and(|t| t.undo.can_undo());
     if studio_button(
         ui,
         ButtonStyle {
