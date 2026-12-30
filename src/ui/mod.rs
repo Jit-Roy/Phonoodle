@@ -1134,8 +1134,29 @@ impl PhonoodleApp {
         }
     }
 
+    fn handle_terminal_action(&mut self, act: panels::PanelAction) {
+        if act.close_terminal {
+            self.ui_state.terminal_visible = false;
+            self.mark_cache_dirty();
+        }
+        if let Some((sn, sp, dn, dp)) = act.disconnect
+            && let Some(tab) = self.current_tab_mut()
+        {
+            let before = tab.project.clone();
+            tab.project.remove_connection(ConnectionModel {
+                src_node: sn,
+                src_port: sp,
+                dst_node: dn,
+                dst_port: dp,
+            });
+            tab.commit_edit("Disconnect Wire", before);
+            self.mark_cache_dirty();
+        }
+    }
+
     fn render_bottom_terminal(&mut self, ui: &mut egui::Ui, can_sync_dock_sizes: bool) {
         if !self.ui_state.terminal_visible {
+            self.last_terminal_rect = egui::Rect::NOTHING;
             return;
         }
         let prev_hov = ui.visuals().widgets.hovered.fg_stroke;
@@ -1163,24 +1184,67 @@ impl PhonoodleApp {
             self.ui_state.terminal_height = measured_h.clamp(120.0, 560.0);
             self.mark_cache_dirty();
         }
-        let act = term_resp.inner;
-        if act.close_terminal {
-            self.ui_state.terminal_visible = false;
-            self.mark_cache_dirty();
+        self.handle_terminal_action(term_resp.inner);
+    }
+
+    /// Renders the Terminal as an opaque top-layer drawer over the empty workspace
+    /// so expanding the terminal covers lower content without shifting or squishing the launcher.
+    fn render_overlay_terminal(&mut self, ctx: &egui::Context, empty_rect: egui::Rect) {
+        if !self.ui_state.terminal_visible {
+            self.last_terminal_rect = egui::Rect::NOTHING;
+            return;
         }
-        if let Some((sn, sp, dn, dp)) = act.disconnect
-            && let Some(tab) = self.current_tab_mut()
-        {
-            let before = tab.project.clone();
-            tab.project.remove_connection(ConnectionModel {
-                src_node: sn,
-                src_port: sp,
-                dst_node: dn,
-                dst_port: dp,
+        let max_h = empty_rect.height().clamp(120.0, 560.0);
+        let term_h = self.ui_state.terminal_height.clamp(120.0, max_h);
+        let term_rect = egui::Rect::from_min_max(
+            Pos2::new(empty_rect.left(), (empty_rect.bottom() - term_h).max(empty_rect.top())),
+            empty_rect.right_bottom(),
+        );
+        self.last_terminal_rect = term_rect;
+        let base_id = egui::Id::from(ctx.viewport_id());
+
+        egui::Area::new(base_id.with("overlay_terminal_backdrop"))
+            .order(Order::Middle)
+            .fixed_pos(term_rect.min)
+            .interactable(true)
+            .show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(term_rect.size(), Sense::click());
+                ui.painter()
+                    .rect_filled(r, 0.0, crate::ui::theme::BG_TERMINAL_BODY);
             });
-            tab.commit_edit("Disconnect Wire", before);
-            self.mark_cache_dirty();
-        }
+
+        let act = egui::Area::new(base_id.with("overlay_terminal_content"))
+            .order(Order::Middle)
+            .fixed_pos(term_rect.min)
+            .interactable(true)
+            .show(ctx, |ui| {
+                ui.set_min_size(term_rect.size());
+                ui.set_max_size(term_rect.size());
+                ui.set_clip_rect(term_rect);
+                show_terminal_panel(ui, None, &mut self.ui_state)
+            })
+            .inner;
+
+        egui::Area::new(base_id.with("overlay_terminal_resize"))
+            .order(Order::Middle)
+            .fixed_pos(Pos2::new(term_rect.left(), term_rect.top() - 3.0))
+            .interactable(true)
+            .show(ctx, |ui| {
+                let (_, resize_resp) = ui
+                    .allocate_exact_size(Vec2::new(term_rect.width(), 6.0), Sense::drag());
+                let resize_resp = resize_resp.on_hover_cursor(egui::CursorIcon::ResizeVertical);
+                if resize_resp.dragged()
+                    && let Some(ptr) = ctx.input(|i| i.pointer.interact_pos())
+                {
+                    let next_h = (empty_rect.bottom() - ptr.y).clamp(120.0, max_h).round();
+                    if (next_h - self.ui_state.terminal_height).abs() >= 1.0 {
+                        self.ui_state.terminal_height = next_h;
+                        self.mark_cache_dirty();
+                    }
+                }
+            });
+
+        self.handle_terminal_action(act);
     }
 
     /// Runs one complete UI pass of Phonoodle Studio.
@@ -1277,7 +1341,9 @@ impl PhonoodleApp {
             });
         self.last_tabbar_rect = tabbar_resp.response.rect;
 
-        self.render_bottom_terminal(ui, can_sync_dock_sizes);
+        if self.active_tab < self.tabs.len() {
+            self.render_bottom_terminal(ui, can_sync_dock_sizes);
+        }
 
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             let clip_avail = self.clipboard.is_some();
@@ -1353,9 +1419,11 @@ impl PhonoodleApp {
                     )
                 })
                 .inner;
+            self.render_overlay_terminal(&ctx, empty_rect);
             if ctx.input(|i| i.pointer.any_released())
                 && let Some(ptr) = ctx.input(|i| i.pointer.interact_pos())
                 && empty_rect.contains(ptr)
+                && !self.last_terminal_rect.contains(ptr)
                 && let Some(payload) = self.active_drag.take()
             {
                 self.open_new_blank_tab();

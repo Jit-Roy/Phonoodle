@@ -1782,6 +1782,24 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
         assert!(has_label(&harness, lbl), "missing empty workspace label: {lbl}");
     }
 
+    // Expanding Terminal renders it as a top z-index overlay: empty launcher does not shift or squish
+    assert!(harness.state().ui_state.terminal_visible);
+    let term_rect = harness.state().last_terminal_rect;
+    assert!(term_rect.height() >= 120.0);
+    let scratch_y_open = harness.get_by_label("Start from scratch").rect().min.y;
+    let last_tpl_y_open = harness.get_by_label("Audio Player & WAV Recorder").rect().min.y;
+    harness.get_by_label("Close Terminal").click();
+    settle(&mut harness);
+    assert!(!harness.state().ui_state.terminal_visible);
+    assert!(
+        (harness.get_by_label("Start from scratch").rect().min.y - scratch_y_open).abs() <= 0.5
+            && (harness.get_by_label("Audio Player & WAV Recorder").rect().min.y
+                - last_tpl_y_open)
+                .abs()
+                <= 0.5,
+        "expected empty workspace launcher layout to stay stationary beneath overlay terminal"
+    );
+
     // Activity Bar "Workflows" and "Templates" open separate dedicated sidebar panels
     click_activity_item(&mut harness, "Workflows");
     assert_eq!(harness.state().ui_state.palette_tab, 3);

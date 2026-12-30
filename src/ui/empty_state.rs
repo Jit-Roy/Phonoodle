@@ -649,14 +649,6 @@ fn show_starter_templates_section(
         w.inactive.fg_stroke.color = Color32::WHITE;
         w.hovered.fg_stroke.color = Color32::WHITE;
         w.active.fg_stroke.color = Color32::WHITE;
-        let s = &mut ui.spacing_mut().scroll;
-        s.floating = false;
-        s.bar_width = 6.0;
-        s.bar_inner_margin = 4.0;
-        s.bar_outer_margin = 2.0;
-        s.dormant_handle_opacity = 0.55;
-        s.active_handle_opacity = 0.90;
-        s.interact_handle_opacity = 1.0;
 
         ScrollArea::vertical()
             .id_salt("empty_workspace_templates")
