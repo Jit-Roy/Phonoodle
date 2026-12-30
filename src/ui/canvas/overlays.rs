@@ -111,12 +111,13 @@ pub(super) fn show_floating_canvas_actions(
 
 pub(super) fn show_canvas_minimap(
     ui: &mut Ui,
+    anchor_rect: Rect,
     canvas_rect: Rect,
     tab: &mut WorkflowTabState,
     collapsed: bool,
     action: &mut CanvasAction,
 ) {
-    if canvas_rect.width() < 360.0 || canvas_rect.height() < 180.0 {
+    if anchor_rect.width() < 360.0 || anchor_rect.height() < 180.0 {
         action.minimap_rect = Rect::NOTHING;
         return;
     }
@@ -125,7 +126,7 @@ pub(super) fn show_canvas_minimap(
     const COLLAPSED_H: f32 = 38.0;
 
     let box_h = if collapsed { COLLAPSED_H } else { EXPANDED_H };
-    let top_left = Pos2::new(canvas_rect.left() + 10.0, canvas_rect.bottom() - 10.0 - box_h);
+    let top_left = Pos2::new(anchor_rect.left() + 10.0, anchor_rect.bottom() - 10.0 - box_h);
     let area_resp = egui::Area::new(ui.make_persistent_id("canvas_minimap"))
         .fixed_pos(top_left)
         .fade_in(false)

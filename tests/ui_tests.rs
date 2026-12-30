@@ -958,7 +958,7 @@ fn truncated_buttons_and_dropdown_items_show_full_hover_tooltip() {
                 pid: None,
                 process_name: None,
             },
-            egui::pos2(220.0, 140.0),
+            egui::pos2(220.0, -80.0),
         );
         if let Some(n) = tab.project.nodes.get_mut(&vo_id) {
             n.device_id = "vac_long_1".to_owned();
@@ -972,7 +972,7 @@ fn truncated_buttons_and_dropdown_items_show_full_hover_tooltip() {
                 pid: None,
                 process_name: None,
             },
-            egui::pos2(-120.0, 140.0),
+            egui::pos2(-120.0, -80.0),
         );
         if let Some(n) = tab.project.nodes.get_mut(&ap_id) {
             n.file_path = full_audio_path.to_owned();
@@ -1034,7 +1034,7 @@ fn node_card_edges_show_resize_cursors_and_resize_dimensions() {
                 pid: None,
                 process_name: None,
             },
-            egui::pos2(0.0, 0.0),
+            egui::pos2(0.0, -90.0),
         )
     };
     settle(&mut harness);
@@ -1043,7 +1043,7 @@ fn node_card_edges_show_resize_cursors_and_resize_dimensions() {
         let st = harness.state();
         let canvas_rect = egui::Rect::from_min_max(
             egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
-            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+            egui::pos2(1380.0, st.last_statusbar_rect.min.y),
         );
         let tab = &st.tabs[0];
         let node = &tab.project.nodes[&eq_id];
@@ -1280,7 +1280,7 @@ fn bottom_right_hand_mode_and_fit_icon_bar() {
         let st = harness.state();
         let canvas_rect = egui::Rect::from_min_max(
             egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
-            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+            egui::pos2(1380.0, st.last_statusbar_rect.min.y),
         );
         let tab = &st.tabs[0];
         let n = &tab.project.nodes[&node_id];
@@ -1388,7 +1388,7 @@ fn node_right_click_context_menu_rename_copy_delete() {
         let st = harness.state();
         let canvas_rect = egui::Rect::from_min_max(
             egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
-            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+            egui::pos2(1380.0, st.last_statusbar_rect.min.y),
         );
         let tab = &st.tabs[0];
         let n = &tab.project.nodes[&nid];
@@ -1490,7 +1490,7 @@ fn wire_drop_to_empty_canvas_opens_comfy_node_picker() {
         let st = harness.state();
         let canvas_rect = egui::Rect::from_min_max(
             egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
-            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+            egui::pos2(1380.0, st.last_statusbar_rect.min.y),
         );
         let tab = &st.tabs[0];
         let n = &tab.project.nodes[&player_id];
@@ -1823,6 +1823,7 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
     assert_eq!(harness.state().tabs.len(), 1);
     assert_eq!(harness.state().tabs[0].title, "Untitled Workflow");
     assert!(has_label(&harness, "Add nodes to start"));
+    verify_terminal_overlay_keeps_canvas_stationary(&mut harness);
 
     // Switching to "Workflows" omits open tabs and centers the empty message inside the palette
     click_activity_item(&mut harness, "Workflows");
@@ -1842,6 +1843,63 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
     assert!(harness.state().tabs.is_empty());
 
     verify_empty_search_dropdown(&mut harness);
+}
+
+fn verify_terminal_overlay_keeps_canvas_stationary(harness: &mut Harness<'_, PhonoodleApp>) {
+    let hint_y_closed = harness.get_by_label("Add nodes to start").rect().center().y;
+    let mm_bottom_closed = harness.state().last_minimap_rect.max.y;
+    let fit_bottom_closed = harness.get_by_label("Fit").rect().max.y;
+
+    click_activity_item(harness, "Terminal");
+    assert!(harness.state().ui_state.terminal_visible);
+    let term_top = harness.state().last_terminal_rect.min.y;
+    let hint_y_open = harness.get_by_label("Add nodes to start").rect().center().y;
+    assert!(
+        (hint_y_open - hint_y_closed).abs() <= 0.5,
+        "expected 'Add nodes to start' to stay centered without shifting when Terminal opens ({hint_y_closed:.1} -> {hint_y_open:.1})"
+    );
+    assert!(
+        harness.state().last_minimap_rect.max.y <= term_top + 1.0
+            && harness.state().last_minimap_rect.max.y < mm_bottom_closed - 80.0,
+        "expected Minimap to shift above Terminal ({mm_bottom_closed:.1} -> {:.1}, term_top={term_top:.1})",
+        harness.state().last_minimap_rect.max.y
+    );
+    assert!(
+        harness.get_by_label("Fit").rect().max.y <= term_top + 1.0
+            && harness.get_by_label("Fit").rect().max.y < fit_bottom_closed - 80.0,
+        "expected bottom-right zoom/fit bar to shift above Terminal ({fit_bottom_closed:.1} -> {:.1}, term_top={term_top:.1})",
+        harness.get_by_label("Fit").rect().max.y
+    );
+
+    // Canvas nodes stay stationary when Terminal closes/opens
+    harness.state_mut().tabs[0].add_node_at(
+        PaletteDragPayload {
+            node_type: NodeType::Volume,
+            device_id: None,
+            device_name: None,
+            pid: None,
+            process_name: None,
+        },
+        egui::pos2(-80.0, -40.0),
+    );
+    settle(harness);
+    let node_y_open = harness
+        .query_all_by_label("#1 Volume Control")
+        .min_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y))
+        .expect("canvas node header")
+        .rect()
+        .min
+        .y;
+    click_activity_item(harness, "Terminal");
+    assert!(!harness.state().ui_state.terminal_visible);
+    let node_y_closed = harness.get_by_label("#1 Volume Control").rect().min.y;
+    assert!(
+        (node_y_closed - node_y_open).abs() <= 0.5,
+        "expected canvas nodes not to shift when Terminal closes/opens ({node_y_open:.1} -> {node_y_closed:.1})"
+    );
+    harness.state_mut().tabs[0].project = phonoodle::core::ProjectModel::default();
+    harness.state_mut().tabs[0].dirty = false;
+    settle(harness);
 }
 
 fn verify_empty_search_dropdown(harness: &mut Harness<'_, PhonoodleApp>) {
@@ -1913,7 +1971,7 @@ fn zoomed_out_nodes_keep_controls_visible_without_clipping() {
         let st = harness.state();
         egui::Rect::from_min_max(
             egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
-            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+            egui::pos2(1380.0, st.last_statusbar_rect.min.y),
         )
     };
     let eq_rect = {

@@ -20,7 +20,7 @@ use crate::core::{
 };
 use web_time::{Duration, Instant};
 
-use crate::ui::canvas::show_patchbay_canvas;
+use crate::ui::canvas::{CanvasViewConfig, show_patchbay_canvas};
 use crate::ui::chrome::{TitlebarCommand, show_title_bar, show_workflow_tab_bar};
 use crate::ui::empty_state::{
     EmptyStateAction, StarterTemplateId, build_starter_template_tab, show_empty_workspace,
@@ -54,7 +54,6 @@ pub struct PhonoodleApp {
     dirty_cache: bool,
     status_toast: Option<(String, Instant)>,
     missing_devices_modal: Option<String>,
-    startup_frames: u8,
     idle_palette: IdlePaletteState,
     recent_workflows: Vec<String>,
     saved_workflows: Vec<PathBuf>,
@@ -140,7 +139,6 @@ impl PhonoodleApp {
             dirty_cache: false,
             status_toast: None,
             missing_devices_modal: None,
-            startup_frames: 0,
             idle_palette,
             recent_workflows,
             saved_workflows,
@@ -1154,51 +1152,21 @@ impl PhonoodleApp {
         }
     }
 
-    fn render_bottom_terminal(&mut self, ui: &mut egui::Ui, can_sync_dock_sizes: bool) {
+    /// Renders the Terminal as an opaque top-layer drawer (`Order::Middle`) over the canvas
+    /// or empty workspace so expanding, closing, or resizing it never shifts nodes or centered hints.
+    fn render_overlay_terminal(&mut self, ctx: &egui::Context, canvas_rect: egui::Rect) {
         if !self.ui_state.terminal_visible {
             self.last_terminal_rect = egui::Rect::NOTHING;
             return;
         }
-        let prev_hov = ui.visuals().widgets.hovered.fg_stroke;
-        let prev_act = ui.visuals().widgets.active.fg_stroke;
-        ui.visuals_mut().widgets.hovered.fg_stroke = egui::Stroke::NONE;
-        ui.visuals_mut().widgets.active.fg_stroke = egui::Stroke::NONE;
-        let term_resp = Panel::bottom("phonoodle_terminal")
-            .resizable(true)
-            .default_size(self.ui_state.terminal_height.clamp(120.0, 560.0))
-            .size_range(120.0..=560.0)
-            .show_separator_line(false)
-            .frame(
-                Frame::NONE
-                    .fill(crate::ui::theme::BG_TERMINAL_BODY)
-                    .inner_margin(Margin::ZERO),
-            )
-            .show(ui, |ui| {
-                show_terminal_panel(ui, self.tabs.get(self.active_tab), &mut self.ui_state)
-            });
-        ui.visuals_mut().widgets.hovered.fg_stroke = prev_hov;
-        ui.visuals_mut().widgets.active.fg_stroke = prev_act;
-        let measured_h = term_resp.response.rect.height().round();
-        self.last_terminal_rect = term_resp.response.rect;
-        if can_sync_dock_sizes && (measured_h - self.ui_state.terminal_height).abs() >= 1.0 {
-            self.ui_state.terminal_height = measured_h.clamp(120.0, 560.0);
-            self.mark_cache_dirty();
-        }
-        self.handle_terminal_action(term_resp.inner);
-    }
-
-    /// Renders the Terminal as an opaque top-layer drawer over the empty workspace
-    /// so expanding the terminal covers lower content without shifting or squishing the launcher.
-    fn render_overlay_terminal(&mut self, ctx: &egui::Context, empty_rect: egui::Rect) {
-        if !self.ui_state.terminal_visible {
-            self.last_terminal_rect = egui::Rect::NOTHING;
-            return;
-        }
-        let max_h = empty_rect.height().clamp(120.0, 560.0);
+        let max_h = canvas_rect.height().clamp(120.0, 560.0);
         let term_h = self.ui_state.terminal_height.clamp(120.0, max_h);
         let term_rect = egui::Rect::from_min_max(
-            Pos2::new(empty_rect.left(), (empty_rect.bottom() - term_h).max(empty_rect.top())),
-            empty_rect.right_bottom(),
+            Pos2::new(
+                canvas_rect.left(),
+                (canvas_rect.bottom() - term_h).max(canvas_rect.top()),
+            ),
+            canvas_rect.right_bottom(),
         );
         self.last_terminal_rect = term_rect;
         let base_id = egui::Id::from(ctx.viewport_id());
@@ -1221,7 +1189,7 @@ impl PhonoodleApp {
                 ui.set_min_size(term_rect.size());
                 ui.set_max_size(term_rect.size());
                 ui.set_clip_rect(term_rect);
-                show_terminal_panel(ui, None, &mut self.ui_state)
+                show_terminal_panel(ui, self.tabs.get(self.active_tab), &mut self.ui_state)
             })
             .inner;
 
@@ -1230,13 +1198,13 @@ impl PhonoodleApp {
             .fixed_pos(Pos2::new(term_rect.left(), term_rect.top() - 3.0))
             .interactable(true)
             .show(ctx, |ui| {
-                let (_, resize_resp) = ui
-                    .allocate_exact_size(Vec2::new(term_rect.width(), 6.0), Sense::drag());
+                let (_, resize_resp) =
+                    ui.allocate_exact_size(Vec2::new(term_rect.width(), 6.0), Sense::drag());
                 let resize_resp = resize_resp.on_hover_cursor(egui::CursorIcon::ResizeVertical);
                 if resize_resp.dragged()
                     && let Some(ptr) = ctx.input(|i| i.pointer.interact_pos())
                 {
-                    let next_h = (empty_rect.bottom() - ptr.y).clamp(120.0, max_h).round();
+                    let next_h = (canvas_rect.bottom() - ptr.y).clamp(120.0, max_h).round();
                     if (next_h - self.ui_state.terminal_height).abs() >= 1.0 {
                         self.ui_state.terminal_height = next_h;
                         self.mark_cache_dirty();
@@ -1281,11 +1249,6 @@ impl PhonoodleApp {
                     self.execute_command(&ctx, cmd);
                 }
             });
-
-        self.startup_frames = self.startup_frames.saturating_add(1);
-        let can_sync_dock_sizes = self.startup_frames >= 6
-            && !ctx.input(|i| i.viewport().minimized.unwrap_or(false))
-            && !(self.ui_state.window_maximized && ctx.content_rect().height() < 640.0);
 
         self.render_left_docks(ui);
 
@@ -1341,27 +1304,24 @@ impl PhonoodleApp {
             });
         self.last_tabbar_rect = tabbar_resp.response.rect;
 
-        if self.active_tab < self.tabs.len() {
-            self.render_bottom_terminal(ui, can_sync_dock_sizes);
-        }
-
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-            let clip_avail = self.clipboard.is_some();
-            let minimap_collapsed = self.ui_state.minimap_collapsed;
-            let hand_pan_mode = self.ui_state.canvas_hand_mode;
+            let canvas_cfg = CanvasViewConfig {
+                clipboard_has_data: self.clipboard.is_some(),
+                minimap_collapsed: self.ui_state.minimap_collapsed,
+                hand_pan_mode: self.ui_state.canvas_hand_mode,
+                terminal_overlay_height: if self.ui_state.terminal_visible {
+                    self.ui_state.terminal_height.clamp(120.0, 560.0)
+                } else {
+                    0.0
+                },
+            };
             let view_before = tab.view;
             let canvas_action = CentralPanel::no_frame()
                 .show(ui, |ui| {
-                    show_patchbay_canvas(
-                        ui,
-                        tab,
-                        &mut self.active_drag,
-                        clip_avail,
-                        minimap_collapsed,
-                        hand_pan_mode,
-                    )
+                    show_patchbay_canvas(ui, tab, &mut self.active_drag, canvas_cfg)
                 })
                 .inner;
+            self.render_overlay_terminal(&ctx, canvas_action.canvas_rect);
             let view_after = self.tabs[self.active_tab].view;
             if (view_after.zoom - view_before.zoom).abs() > 1e-4
                 || (view_after.center - view_before.center).length_sq() > 1e-3

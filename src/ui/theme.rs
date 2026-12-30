@@ -517,17 +517,7 @@ impl<'a> MenuItem<'a> {
             ui.painter().line_segment([p1, p2], stroke);
             right_reserve = 20.0;
         } else if let Some(sc) = self.shortcut {
-            let sc_galley = ui.painter().layout_no_wrap(
-                sc.to_owned(),
-                egui::FontId::proportional(11.5),
-                right_fg,
-            );
-            let sc_w = sc_galley.size().x;
-            ui.painter().galley(
-                Pos2::new(right_edge - sc_w, cy - sc_galley.size().y * 0.5),
-                sc_galley,
-                right_fg,
-            );
+            let sc_w = paint_shortcut_keycaps(ui, sc, right_edge, cy, self.enabled, hovered);
             right_reserve = sc_w + 26.0;
         }
 
@@ -560,6 +550,88 @@ impl<'a> MenuItem<'a> {
         }
         resp
     }
+}
+
+fn split_shortcut_tokens(sc: &str) -> Vec<&str> {
+    if let Some(prefix) = sc.strip_suffix("++") {
+        let mut parts: Vec<&str> = prefix.split('+').filter(|s| !s.is_empty()).collect();
+        parts.push("+");
+        return parts;
+    }
+    sc.split('+').filter(|s| !s.is_empty()).collect()
+}
+
+fn paint_shortcut_keycaps(
+    ui: &Ui,
+    sc: &str,
+    right_edge: f32,
+    cy: f32,
+    enabled: bool,
+    hovered: bool,
+) -> f32 {
+    let tokens = split_shortcut_tokens(sc);
+    if tokens.is_empty() {
+        return 0.0;
+    }
+    let key_fg = if !enabled {
+        MENU_DISABLED_FG
+    } else if hovered {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(0xD2, 0xCC, 0xC4)
+    };
+    let key_bg = if !enabled {
+        Color32::from_rgb(0x1D, 0x1B, 0x19)
+    } else if hovered {
+        Color32::from_rgb(0x36, 0x32, 0x2E)
+    } else {
+        Color32::from_rgb(0x28, 0x25, 0x22)
+    };
+    let key_border = if !enabled {
+        Color32::from_rgb(0x2D, 0x2A, 0x27)
+    } else if hovered {
+        Color32::from_rgb(0x56, 0x50, 0x49)
+    } else {
+        Color32::from_rgb(0x41, 0x3C, 0x37)
+    };
+
+    let mut caps = Vec::with_capacity(tokens.len());
+    for tok in tokens {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(tok.to_owned(), egui::FontId::proportional(10.5), key_fg);
+        let cap_w = (galley.size().x + 9.0).max(18.0);
+        caps.push((galley, cap_w));
+    }
+
+    let gap = 4.0;
+    let total_w: f32 = caps.iter().map(|(_, w)| *w).sum::<f32>()
+        + gap * caps.len().saturating_sub(1) as f32;
+    let mut cursor_x = right_edge;
+    for (galley, cap_w) in caps.into_iter().rev() {
+        let cap_rect = Rect::from_min_size(
+            Pos2::new(cursor_x - cap_w, cy - 8.5),
+            Vec2::new(cap_w, 17.0),
+        );
+        ui.painter()
+            .rect_filled(cap_rect, CornerRadius::same(4), key_bg);
+        ui.painter().rect_stroke(
+            cap_rect,
+            CornerRadius::same(4),
+            Stroke::new(1.0, key_border),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().galley(
+            Pos2::new(
+                cap_rect.center().x - galley.size().x * 0.5,
+                cap_rect.center().y - galley.size().y * 0.5,
+            ),
+            galley,
+            key_fg,
+        );
+        cursor_x -= cap_w + gap;
+    }
+    total_w
 }
 
 /// Thin horizontal separator line matching Antigravity / VS Code popup menus.

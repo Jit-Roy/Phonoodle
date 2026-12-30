@@ -190,7 +190,7 @@ fn show_menus_inner(
     let running = tab.is_some_and(|t| t.stats.running);
 
     ui.menu_button(RichText::new("File").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(218.0);
+        ui.set_width(256.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         if MenuItem::new("New Workflow")
             .icon(UiIcon::NewWorkflow)
@@ -243,7 +243,7 @@ fn show_menus_inner(
     });
 
     ui.menu_button(RichText::new("Edit").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(196.0);
+        ui.set_width(204.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         if MenuItem::new("Undo")
             .icon(UiIcon::Undo)
@@ -307,7 +307,7 @@ fn show_menus_inner(
     });
 
     ui.menu_button(RichText::new("View").size(12.0).color(TEXT_SECONDARY), |ui| {
-        ui.set_width(184.0);
+        ui.set_width(196.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         if MenuItem::new("Zoom In")
             .icon(UiIcon::ZoomIn)

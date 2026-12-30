@@ -21,6 +21,13 @@ use crate::ui::icons::{UiIcon, ui_icon_image};
 use crate::ui::state::{PaletteDragPayload, PortSide, WorkflowTabState};
 use crate::ui::theme::BG_CANVAS;
 
+pub struct CanvasViewConfig {
+    pub clipboard_has_data: bool,
+    pub minimap_collapsed: bool,
+    pub hand_pan_mode: bool,
+    pub terminal_overlay_height: f32,
+}
+
 pub struct CanvasAction {
     pub copy_requested: bool,
     pub paste_requested: bool,
@@ -30,6 +37,7 @@ pub struct CanvasAction {
     pub toggle_minimap_requested: bool,
     pub set_hand_mode: Option<bool>,
     pub minimap_rect: Rect,
+    pub canvas_rect: Rect,
 }
 
 impl Default for CanvasAction {
@@ -43,6 +51,7 @@ impl Default for CanvasAction {
             toggle_minimap_requested: false,
             set_hand_mode: None,
             minimap_rect: Rect::NOTHING,
+            canvas_rect: Rect::NOTHING,
         }
     }
 }
@@ -53,15 +62,29 @@ pub fn show_patchbay_canvas(
     ui: &mut Ui,
     tab: &mut WorkflowTabState,
     active_drag: &mut Option<PaletteDragPayload>,
-    clipboard_has_data: bool,
-    minimap_collapsed: bool,
-    hand_pan_mode: bool,
+    config: CanvasViewConfig,
 ) -> CanvasAction {
     let mut action = CanvasAction::default();
     let rect = ui.available_rect_before_wrap();
+    action.canvas_rect = rect;
     tab.canvas_rect_size = rect.size();
     let canvas_resp = ui.allocate_rect(rect, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
+
+    let overlay_inset = if config.terminal_overlay_height > 0.5 {
+        config
+            .terminal_overlay_height
+            .clamp(120.0, rect.height().clamp(120.0, 560.0))
+            .min((rect.height() - 100.0).max(0.0))
+    } else {
+        0.0
+    };
+    let hud_rect = Rect::from_min_max(rect.min, Pos2::new(rect.max.x, rect.max.y - overlay_inset));
+    let term_overlay_rect = if overlay_inset > 0.5 {
+        Rect::from_min_max(Pos2::new(rect.left(), hud_rect.bottom()), rect.right_bottom())
+    } else {
+        Rect::NOTHING
+    };
 
     let prev_minimap_rect = ui.ctx().data(|d| {
         d.get_temp::<Rect>(ui.make_persistent_id("canvas_minimap_last_rect"))
@@ -80,7 +103,8 @@ pub fn show_patchbay_canvas(
         || ui
             .input(|i| i.pointer.hover_pos().or(i.pointer.interact_pos()))
             .is_some_and(|p| {
-                prev_minimap_rect.contains(p)
+                term_overlay_rect.contains(p)
+                    || prev_minimap_rect.contains(p)
                     || prev_zoom_bar_rect.contains(p)
                     || prev_picker_rect.contains(p)
             });
@@ -89,39 +113,66 @@ pub fn show_patchbay_canvas(
     if tab.project.nodes.is_empty() && !picker_open && rect.width() >= 220.0 && rect.height() >= 120.0 {
         paint_empty_canvas_hint(ui, &painter, rect);
     }
-    handle_canvas_navigation(ui, rect, &canvas_resp, tab, pointer_in_overlay, hand_pan_mode);
+    handle_canvas_navigation(
+        ui,
+        rect,
+        &canvas_resp,
+        tab,
+        pointer_in_overlay,
+        config.hand_pan_mode,
+    );
 
     let pointer_pos = ui.input(|i| i.pointer.interact_pos());
+    let interactive_pointer = pointer_pos.filter(|p| !term_overlay_rect.contains(*p));
     handle_pointer_press_selection(
         ui,
         rect,
-        pointer_pos,
+        interactive_pointer,
         tab,
         pointer_in_overlay,
-        hand_pan_mode,
+        config.hand_pan_mode,
     );
-    draw_wires(&painter, rect, pointer_pos, tab, &canvas_resp, hand_pan_mode);
+    draw_wires(
+        &painter,
+        rect,
+        interactive_pointer,
+        tab,
+        &canvas_resp,
+        config.hand_pan_mode,
+    );
 
     let node_ids: Vec<u64> = tab.project.nodes.keys().copied().collect();
     let mut drop_port_hit: Option<(u64, PortSide, usize)> = None;
     let mut pass_ctx = NodePassCtx {
-        hand_pan_mode: hand_pan_mode || picker_open,
-        clipboard_has_data,
+        hand_pan_mode: config.hand_pan_mode || picker_open,
+        clipboard_has_data: config.clipboard_has_data,
         action: &mut action,
     };
     for nid in &node_ids {
-        if let Some(hit) =
-            draw_and_interact_node(ui, &painter, rect, tab, *nid, pointer_pos, &mut pass_ctx)
-        {
+        if let Some(hit) = draw_and_interact_node(
+            ui,
+            &painter,
+            rect,
+            tab,
+            *nid,
+            interactive_pointer,
+            &mut pass_ctx,
+        ) {
             drop_port_hit = Some(hit);
         }
     }
 
+    if active_drag.is_some()
+        && ui.input(|i| i.pointer.primary_released())
+        && pointer_pos.is_some_and(|p| term_overlay_rect.contains(p))
+    {
+        *active_drag = None;
+    }
     handle_pending_wire_and_palette_drop(
         ui,
         &painter,
         rect,
-        pointer_pos,
+        interactive_pointer,
         tab,
         active_drag,
         drop_port_hit,
@@ -132,13 +183,21 @@ pub fn show_patchbay_canvas(
         rect,
         &canvas_resp,
         tab,
-        clipboard_has_data,
+        config.clipboard_has_data,
         &mut action.copy_requested,
         &mut action.paste_requested,
     );
     show_floating_canvas_actions(ui, rect, tab, &mut action);
-    show_canvas_minimap(ui, rect, tab, minimap_collapsed, &mut action);
-    let zoom_bar_rect = show_floating_canvas_bar(ui, rect, tab, hand_pan_mode, &mut action);
+    show_canvas_minimap(
+        ui,
+        hud_rect,
+        rect,
+        tab,
+        config.minimap_collapsed,
+        &mut action,
+    );
+    let zoom_bar_rect =
+        show_floating_canvas_bar(ui, hud_rect, tab, config.hand_pan_mode, &mut action);
     let picker_rect = show_wire_drop_picker(ui, rect, tab);
     ui.ctx().data_mut(|d| {
         d.insert_temp(
