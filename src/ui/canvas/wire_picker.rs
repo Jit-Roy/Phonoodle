@@ -66,6 +66,7 @@ fn wire_picker_rect(
     canvas_rect: Rect,
     dialog_pos: Option<Pos2>,
     anchor_screen: Pos2,
+    side: PortSide,
 ) -> Rect {
     let w = 560.0_f32.min((canvas_rect.width() - 24.0).max(280.0));
     let h = 400.0_f32.min((canvas_rect.height() - 24.0).max(240.0));
@@ -73,7 +74,10 @@ fn wire_picker_rect(
     let max_x = (canvas_rect.right() - w - 12.0).max(min_x);
     let min_y = canvas_rect.top() + 12.0;
     let max_y = (canvas_rect.bottom() - h - 12.0).max(min_y);
-    let raw = dialog_pos.unwrap_or_else(|| Pos2::new(anchor_screen.x + 12.0, anchor_screen.y - 24.0));
+    let raw = dialog_pos.unwrap_or_else(|| match side {
+        PortSide::Output => Pos2::new(anchor_screen.x + 12.0, anchor_screen.y - 24.0),
+        PortSide::Input => Pos2::new(anchor_screen.x - w - 12.0, anchor_screen.y - 24.0),
+    });
     let x = raw.x.clamp(min_x, max_x);
     let y = raw.y.clamp(min_y, max_y);
     Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h))
@@ -320,8 +324,26 @@ pub(super) fn show_wire_drop_picker(
         }
     }
 
-    let box_rect = wire_picker_rect(canvas_rect, picker.dialog_pos, picker.screen_pos);
+    let first_open = picker.dialog_pos.is_none();
+    let box_rect = wire_picker_rect(
+        canvas_rect,
+        picker.dialog_pos,
+        picker.screen_pos,
+        picker.pending.side,
+    );
     picker.dialog_pos = Some(box_rect.min);
+    if first_open && box_rect.contains(picker.screen_pos) {
+        picker.screen_pos.x = match picker.pending.side {
+            PortSide::Output => box_rect.left(),
+            PortSide::Input => box_rect.right(),
+        };
+        picker.screen_pos.y = picker
+            .screen_pos
+            .y
+            .clamp(box_rect.top() + 18.0, box_rect.bottom() - 18.0);
+        picker.world_pos =
+            super::geometry::screen_to_world(canvas_rect, &tab.view, picker.screen_pos);
+    }
     let mut chosen: Option<NodeType> = None;
     let mut close_clicked = false;
     let mut enter_pressed = false;
@@ -387,35 +409,49 @@ pub(super) fn show_wire_drop_picker(
                             ui.add_space(8.0);
                             ui.vertical(|ui| {
                                 ui.set_min_height(body_h);
-                                ScrollArea::vertical()
-                                    .id_salt("wire_drop_picker_list")
-                                    .max_height(body_h)
-                                    .auto_shrink([false, false])
-                                    .show(ui, |ui| {
-                                        ui.spacing_mut().item_spacing.y = 2.0;
-                                        if specs.is_empty() {
-                                            ui.add_space(28.0);
-                                            ui.centered_and_justified(|ui| {
-                                                ui.label(
-                                                    RichText::new("No matching compatible nodes")
-                                                        .size(12.0)
-                                                        .color(TEXT_MUTED),
-                                                );
-                                            });
-                                        } else {
-                                            for (idx, spec) in specs.iter().enumerate() {
-                                                if show_wire_picker_node_row(
-                                                    ui,
-                                                    *spec,
-                                                    idx == picker.selected_idx,
-                                                )
-                                                .clicked()
-                                                {
-                                                    chosen = Some(spec.node_type);
+                                ui.scope(|ui| {
+                                    let w = &mut ui.visuals_mut().widgets;
+                                    w.inactive.fg_stroke.color = Color32::WHITE;
+                                    w.hovered.fg_stroke.color = Color32::WHITE;
+                                    w.active.fg_stroke.color = Color32::WHITE;
+                                    let s = &mut ui.spacing_mut().scroll;
+                                    s.floating = false;
+                                    s.bar_width = 6.0;
+                                    s.bar_inner_margin = 4.0;
+                                    s.bar_outer_margin = 2.0;
+                                    s.dormant_handle_opacity = 0.55;
+                                    s.active_handle_opacity = 0.90;
+                                    s.interact_handle_opacity = 1.0;
+                                    ScrollArea::vertical()
+                                        .id_salt("wire_drop_picker_list")
+                                        .max_height(body_h)
+                                        .auto_shrink([false, false])
+                                        .show(ui, |ui| {
+                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            if specs.is_empty() {
+                                                ui.add_space(28.0);
+                                                ui.centered_and_justified(|ui| {
+                                                    ui.label(
+                                                        RichText::new("No matching compatible nodes")
+                                                            .size(12.0)
+                                                            .color(TEXT_MUTED),
+                                                    );
+                                                });
+                                            } else {
+                                                for (idx, spec) in specs.iter().enumerate() {
+                                                    if show_wire_picker_node_row(
+                                                        ui,
+                                                        *spec,
+                                                        idx == picker.selected_idx,
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        chosen = Some(spec.node_type);
+                                                    }
                                                 }
                                             }
-                                        }
-                                    });
+                                        });
+                                });
                             });
                         },
                     );
@@ -429,6 +465,7 @@ pub(super) fn show_wire_drop_picker(
             canvas_rect,
             Some(box_rect.min + drag_delta),
             picker.screen_pos,
+            picker.pending.side,
         );
         let shift = moved.min - box_rect.min;
         picker.dialog_pos = Some(moved.min);

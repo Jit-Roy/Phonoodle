@@ -138,10 +138,10 @@ pub fn apply_studio_theme(ctx: &egui::Context) {
         bar_inner_margin: 2.0,
         bar_outer_margin: 2.0,
         handle_min_length: 24.0,
-        foreground_color: false,
+        foreground_color: true,
         dormant_handle_opacity: 0.0,
         dormant_background_opacity: 0.0,
-        active_handle_opacity: 0.75,
+        active_handle_opacity: 0.90,
         active_background_opacity: 0.0,
         interact_handle_opacity: 1.0,
         interact_background_opacity: 0.35,
@@ -737,76 +737,90 @@ pub fn studio_combo_box(
             }
 
             let needle = filter_buf.trim().to_ascii_lowercase();
-            ScrollArea::vertical()
-                .max_height(190.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for (idx, item) in items.iter().enumerate() {
-                        if !needle.is_empty() && !item.to_ascii_lowercase().contains(&needle) {
-                            continue;
-                        }
-                        let row_w = ui.available_width().max(120.0);
-                        let (row_r, row_resp) =
-                            ui.allocate_exact_size(Vec2::new(row_w, 26.0), Sense::click());
-                        let is_sel = selected_idx == Some(idx);
-                        let is_hov = row_resp.hovered();
-                        let bg = match (is_sel, is_hov) {
-                            (true, true) => MENU_ITEM_SELECTED,
-                            (true, false) => MENU_ITEM_HOVER,
-                            (false, true) => MENU_ITEM_HOVER,
-                            (false, false) => Color32::TRANSPARENT,
-                        };
-                        if bg != Color32::TRANSPARENT {
-                            ui.painter().rect_filled(row_r, CornerRadius::same(5), bg);
-                        }
-                        let right_pad = if is_sel { 24.0 } else { 10.0 };
-                        let text_clip = Rect::from_min_max(
-                            Pos2::new(row_r.left() + 10.0, row_r.top()),
-                            Pos2::new(row_r.right() - right_pad, row_r.bottom()),
-                        );
-                        let row_fg = if is_hov || is_sel {
-                            Color32::WHITE
-                        } else {
-                            TEXT_INPUT
-                        };
-                        let (rgalley, row_truncated) = layout_elided_line(
-                            ui,
-                            item,
-                            egui::FontId::proportional(12.0),
-                            row_fg,
-                            text_clip.width().max(20.0),
-                        );
-                        let rpos = Pos2::new(
-                            text_clip.left(),
-                            text_clip.center().y - rgalley.size().y * 0.5,
-                        );
-                        ui.painter().with_clip_rect(text_clip).galley(rpos, rgalley, row_fg);
+            ui.scope(|ui| {
+                let w = &mut ui.visuals_mut().widgets;
+                w.inactive.fg_stroke.color = Color32::WHITE;
+                w.hovered.fg_stroke.color = Color32::WHITE;
+                w.active.fg_stroke.color = Color32::WHITE;
+                let s = &mut ui.spacing_mut().scroll;
+                s.floating = false;
+                s.bar_width = 6.0;
+                s.bar_inner_margin = 4.0;
+                s.bar_outer_margin = 2.0;
+                s.dormant_handle_opacity = 0.55;
+                s.active_handle_opacity = 0.90;
+                s.interact_handle_opacity = 1.0;
+                ScrollArea::vertical()
+                    .max_height(190.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        for (idx, item) in items.iter().enumerate() {
+                            if !needle.is_empty() && !item.to_ascii_lowercase().contains(&needle) {
+                                continue;
+                            }
+                            let row_w = ui.available_width().max(120.0);
+                            let (row_r, row_resp) =
+                                ui.allocate_exact_size(Vec2::new(row_w, 26.0), Sense::click());
+                            let is_sel = selected_idx == Some(idx);
+                            let is_hov = row_resp.hovered();
+                            let bg = match (is_sel, is_hov) {
+                                (true, true) => MENU_ITEM_SELECTED,
+                                (true, false) => MENU_ITEM_HOVER,
+                                (false, true) => MENU_ITEM_HOVER,
+                                (false, false) => Color32::TRANSPARENT,
+                            };
+                            if bg != Color32::TRANSPARENT {
+                                ui.painter().rect_filled(row_r, CornerRadius::same(5), bg);
+                            }
+                            let right_pad = if is_sel { 24.0 } else { 10.0 };
+                            let text_clip = Rect::from_min_max(
+                                Pos2::new(row_r.left() + 10.0, row_r.top()),
+                                Pos2::new(row_r.right() - right_pad, row_r.bottom()),
+                            );
+                            let row_fg = if is_hov || is_sel {
+                                Color32::WHITE
+                            } else {
+                                TEXT_INPUT
+                            };
+                            let (rgalley, row_truncated) = layout_elided_line(
+                                ui,
+                                item,
+                                egui::FontId::proportional(12.0),
+                                row_fg,
+                                text_clip.width().max(20.0),
+                            );
+                            let rpos = Pos2::new(
+                                text_clip.left(),
+                                text_clip.center().y - rgalley.size().y * 0.5,
+                            );
+                            ui.painter().with_clip_rect(text_clip).galley(rpos, rgalley, row_fg);
 
-                        if is_sel {
-                            let cx = row_r.right() - 12.0;
-                            let cy = row_r.center().y;
-                            let p0 = Pos2::new(cx - 4.0, cy + 0.5);
-                            let p1 = Pos2::new(cx - 1.5, cy + 3.0);
-                            let p2 = Pos2::new(cx + 4.0, cy - 2.5);
-                            ui.painter().line_segment([p0, p1], Stroke::new(1.5, ACCENT_AMBER));
-                            ui.painter().line_segment([p1, p2], Stroke::new(1.5, ACCENT_AMBER));
-                        }
+                            if is_sel {
+                                let cx = row_r.right() - 12.0;
+                                let cy = row_r.center().y;
+                                let p0 = Pos2::new(cx - 4.0, cy + 0.5);
+                                let p1 = Pos2::new(cx - 1.5, cy + 3.0);
+                                let p2 = Pos2::new(cx + 4.0, cy - 2.5);
+                                ui.painter().line_segment([p0, p1], Stroke::new(1.5, ACCENT_AMBER));
+                                ui.painter().line_segment([p1, p2], Stroke::new(1.5, ACCENT_AMBER));
+                            }
 
-                        let item_owned = item.clone();
-                        let mut row_resp = row_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if row_truncated {
-                            row_resp = row_resp.on_hover_text(item);
+                            let item_owned = item.clone();
+                            let mut row_resp = row_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if row_truncated {
+                                row_resp = row_resp.on_hover_text(item);
+                            }
+                            row_resp.widget_info(move || {
+                                egui::WidgetInfo::selected(egui::Role::Button, true, is_sel, &item_owned)
+                            });
+                            if row_resp.clicked() {
+                                picked = Some(idx);
+                                ui.close();
+                            }
                         }
-                        row_resp.widget_info(move || {
-                            egui::WidgetInfo::selected(egui::Role::Button, true, is_sel, &item_owned)
-                        });
-                        if row_resp.clicked() {
-                            picked = Some(idx);
-                            ui.close();
-                        }
-                    }
-                });
+                    });
+            });
         });
 
     picked

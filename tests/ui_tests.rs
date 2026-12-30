@@ -331,6 +331,10 @@ fn vscode_dock_geometry_and_toggle_bounds() {
 
     // VS Code hover overlay scrollbar: floating, zero layout allocation, hidden when dormant
     let scroll_style = harness.ctx.style_of(egui::Theme::Dark).spacing.scroll;
+    assert!(
+        scroll_style.foreground_color,
+        "expected vertical scrollbars to use bright foreground color"
+    );
     assert!(scroll_style.floating);
     assert_eq!(scroll_style.floating_allocated_width, 0.0);
     assert_eq!(scroll_style.dormant_handle_opacity, 0.0);

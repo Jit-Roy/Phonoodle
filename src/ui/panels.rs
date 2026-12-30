@@ -14,7 +14,7 @@ use crate::ui::theme::{
     BG_SURFACE_CARD, BG_TERMINAL_BODY, BG_WINDOW, BORDER_HOVER, BORDER_STRONG, BORDER_SUBTLE,
     ButtonStyle, CLOSE_BTN_HOVER_BG, CLOSE_BTN_HOVER_FG, MENU_BG, MENU_BORDER, MenuItem,
     STATUS_GREEN, STATUS_RED, STATUS_YELLOW, TEXT_INPUT, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
-    studio_button, studio_truncated_label,
+    layout_elided_line, node_accent_color, studio_button, studio_truncated_label,
 };
 
 #[derive(Default)]
@@ -253,9 +253,9 @@ pub fn show_palette_panel(
             let avail_for_scroll = (ui.available_height() - 8.0).max(40.0);
             ui.scope(|ui| {
                 let w = &mut ui.visuals_mut().widgets;
-                w.inactive.bg_fill = Color32::from_rgb(0x33, 0x2F, 0x2B);
-                w.hovered.bg_fill = Color32::from_rgb(0x4E, 0x48, 0x42);
-                w.active.bg_fill = Color32::from_rgb(0x5E, 0x57, 0x50);
+                w.inactive.fg_stroke.color = Color32::WHITE;
+                w.hovered.fg_stroke.color = Color32::WHITE;
+                w.active.fg_stroke.color = Color32::WHITE;
                 Frame::NONE
                     .inner_margin(Margin {
                         left: 8,
@@ -435,13 +435,16 @@ fn show_nodes_tab(
                 pid: None,
                 process_name: None,
             };
+            let tip = format!("{}\n{}", spec.title, spec.description);
             render_palette_item(
                 ui,
-                Some(spec.node_type),
-                spec.title,
-                Some(spec.description),
-                None,
-                payload,
+                PaletteItem {
+                    icon_type: Some(spec.node_type),
+                    title: spec.title,
+                    description: spec.description,
+                    tooltip: Some(&tip),
+                    payload,
+                },
                 action,
                 active_drag,
             );
@@ -483,15 +486,21 @@ fn show_devices_tab(
             (DataFlow::Render, true) => NodeType::VirtualOutput,
             (DataFlow::Render, false) => NodeType::SpeakerOutput,
         };
-        let flow_tag = if dev.flow == DataFlow::Capture { "IN" } else { "OUT" };
-        let virt_tag = if dev.is_virtual { " [VIRTUAL]" } else { "" };
-        let def_tag = if dev.is_default { " *" } else { "" };
-        let label = format!("[{flow_tag}]{virt_tag}{def_tag} {}", dev.name);
-        if !needle.is_empty() && !label.to_ascii_lowercase().contains(&needle) {
+        let flow_str = if dev.flow == DataFlow::Capture { "Input" } else { "Output" };
+        let kind_str = if dev.is_virtual { "Virtual" } else { "Physical" };
+        let mut desc = format!("{flow_str} • {kind_str} • {} Hz • {}ch", dev.sample_rate, dev.channels);
+        if dev.is_default {
+            desc.push_str(" • Default");
+        }
+        if !needle.is_empty()
+            && !dev.name.to_ascii_lowercase().contains(&needle)
+            && !desc.to_ascii_lowercase().contains(&needle)
+            && !dev.id.to_ascii_lowercase().contains(&needle)
+        {
             continue;
         }
         rendered_any = true;
-        let tip = format!("{label}\nID: {}\nRate: {} Hz | {}ch", dev.id, dev.sample_rate, dev.channels);
+        let tip = format!("{}\n{desc}\nID: {}", dev.name, dev.id);
         let payload = PaletteDragPayload {
             node_type,
             device_id: Some(dev.id.clone()),
@@ -501,11 +510,13 @@ fn show_devices_tab(
         };
         render_palette_item(
             ui,
-            Some(node_type),
-            &label,
-            Some(&tip),
-            dev.is_default.then_some(STATUS_GREEN),
-            payload,
+            PaletteItem {
+                icon_type: Some(node_type),
+                title: &dev.name,
+                description: &desc,
+                tooltip: Some(&tip),
+                payload,
+            },
             action,
             active_drag,
         );
@@ -539,24 +550,24 @@ fn show_apps_tab(
     });
 
     for proc in list {
-        let mut label = format!("{} (PID {})", proc.exe_name, proc.pid);
-        if !proc.window_title.is_empty() {
-            label.push_str(&format!(" — {}", proc.window_title));
-        }
-        if !needle.is_empty() && !label.to_ascii_lowercase().contains(&needle) {
-            continue;
-        }
-        let badge = if proc.has_audio_session {
+        let mut desc = format!("PID {}", proc.pid);
+        if proc.has_audio_session {
             let pct = (proc.session_peak * 100.0).round().clamp(0.0, 100.0) as u32;
             if pct > 0 {
-                format!("[AUDIO {pct}%] ")
+                desc.push_str(&format!(" • Audio {pct}%"));
             } else {
-                "[AUDIO] ".to_owned()
+                desc.push_str(" • Audio Session");
             }
-        } else {
-            String::new()
-        };
-        let full_label = format!("{badge}{label}");
+        }
+        if !proc.window_title.is_empty() {
+            desc.push_str(&format!(" — {}", proc.window_title));
+        }
+        if !needle.is_empty()
+            && !proc.exe_name.to_ascii_lowercase().contains(&needle)
+            && !desc.to_ascii_lowercase().contains(&needle)
+        {
+            continue;
+        }
         let payload = PaletteDragPayload {
             node_type: NodeType::AppCapture,
             device_id: None,
@@ -565,9 +576,9 @@ fn show_apps_tab(
             process_name: Some(proc.exe_name.clone()),
         };
         let tip = if proc.exe_path.is_empty() {
-            full_label.clone()
+            format!("{}\n{desc}", proc.exe_name)
         } else {
-            format!("{full_label}\n{}", proc.exe_path)
+            format!("{}\n{desc}\n{}", proc.exe_name, proc.exe_path)
         };
         let icon_choice = if proc.has_audio_session {
             Some(NodeType::AppCapture)
@@ -576,98 +587,113 @@ fn show_apps_tab(
         };
         render_palette_item(
             ui,
-            icon_choice,
-            &full_label,
-            Some(&tip),
-            None,
-            payload,
+            PaletteItem {
+                icon_type: icon_choice,
+                title: &proc.exe_name,
+                description: &desc,
+                tooltip: Some(&tip),
+                payload,
+            },
             action,
             active_drag,
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+struct PaletteItem<'a> {
+    icon_type: Option<NodeType>,
+    title: &'a str,
+    description: &'a str,
+    tooltip: Option<&'a str>,
+    payload: PaletteDragPayload,
+}
+
 fn render_palette_item(
     ui: &mut Ui,
-    icon_type: Option<NodeType>,
-    title: &str,
-    hint: Option<&str>,
-    status_dot: Option<Color32>,
-    payload: PaletteDragPayload,
+    item: PaletteItem<'_>,
     action: &mut PanelAction,
     active_drag: &mut Option<PaletteDragPayload>,
 ) {
-    let desired = Vec2::new(ui.available_width().max(120.0), 40.0);
-    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click_and_drag());
+    let desired = Vec2::new(ui.available_width().max(120.0), 44.0);
+    let (row_rect, resp) = ui.allocate_exact_size(desired, Sense::click_and_drag());
     let hovered = resp.hovered();
-    let bg = if hovered {
-        Color32::from_rgb(0x21, 0x1F, 0x1D)
-    } else {
-        Color32::TRANSPARENT
-    };
+    let bg = if hovered { BG_HOVER } else { Color32::TRANSPARENT };
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(6), bg);
+        .rect_filled(row_rect, CornerRadius::same(6), bg);
 
-    let mut title_truncated = false;
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(8.0, 2.0))), |ui| {
-        ui.horizontal_centered(|ui| {
-            if let Some(nt) = icon_type {
-                ui.add(node_icon_image(nt, 18.0));
-            } else {
-                // Match Python `app_session_icon(False, 16)`: rounded app window outline
-                let (icon_r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                let w_rect = icon_r.shrink(2.2);
-                let col = Color32::from_rgb(0x6E, 0x68, 0x61);
-                ui.painter().rect_stroke(
-                    w_rect,
-                    CornerRadius::same(2),
-                    Stroke::new(1.3, col),
-                    egui::StrokeKind::Inside,
-                );
-                let bar_y = w_rect.top() + w_rect.height() * 0.28;
-                ui.painter().line_segment(
-                    [Pos2::new(w_rect.left(), bar_y), Pos2::new(w_rect.right(), bar_y)],
-                    Stroke::new(1.3, col),
-                );
-            }
-            let max_w = ui.available_width().max(12.0);
-            let col = if hovered { TEXT_PRIMARY } else { TEXT_INPUT };
-            let (galley, elided) = crate::ui::theme::layout_elided_line(
-                ui,
-                title,
-                egui::FontId::proportional(12.0),
-                col,
-                max_w,
-            );
-            title_truncated = elided;
-            let sz = Vec2::new(galley.size().x.min(max_w), galley.size().y.max(14.0));
-            let (lbl_r, lbl_resp) = ui.allocate_exact_size(sz, Sense::hover());
-            let pos = Pos2::new(lbl_r.left(), lbl_r.center().y - galley.size().y * 0.5);
-            ui.painter()
-                .with_clip_rect(lbl_r.intersect(ui.clip_rect()))
-                .galley(pos, galley, col);
-            let title_owned = title.to_owned();
-            lbl_resp.widget_info(move || {
-                egui::WidgetInfo::labeled(egui::Role::Label, true, &title_owned)
-            });
-            let _ = status_dot;
-        });
-    });
+    let icon_center = Pos2::new(row_rect.left() + 20.0, row_rect.center().y);
+    if let Some(nt) = item.icon_type {
+        let accent = node_accent_color(nt);
+        let badge_col = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34);
+        ui.painter().circle_filled(icon_center, 12.0, badge_col);
+        let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(14.0));
+        node_icon_image(nt, 14.0).paint_at(ui, icon_rect);
+    } else {
+        // Match `app_session_icon(False)` inside the same circular badge container
+        let badge_col = Color32::from_rgba_unmultiplied(0x9E, 0x98, 0x90, 28);
+        ui.painter().circle_filled(icon_center, 12.0, badge_col);
+        let w_rect = Rect::from_center_size(icon_center, Vec2::splat(11.5));
+        let col = Color32::from_rgb(0x8E, 0x88, 0x80);
+        ui.painter().rect_stroke(
+            w_rect,
+            CornerRadius::same(2),
+            Stroke::new(1.2, col),
+            egui::StrokeKind::Inside,
+        );
+        let bar_y = w_rect.top() + w_rect.height() * 0.28;
+        ui.painter().line_segment(
+            [Pos2::new(w_rect.left(), bar_y), Pos2::new(w_rect.right(), bar_y)],
+            Stroke::new(1.2, col),
+        );
+    }
 
-    let resp = if let Some(h) = hint {
-        resp.on_hover_text(h)
-    } else if title_truncated {
-        resp.on_hover_text(title)
+    let text_left = row_rect.left() + 40.0;
+    let text_max_w = (row_rect.right() - text_left - 8.0).max(40.0);
+    let title_col = Color32::WHITE;
+    let (title_galley, title_truncated) = layout_elided_line(
+        ui,
+        item.title,
+        egui::FontId::proportional(12.5),
+        title_col,
+        text_max_w,
+    );
+    ui.painter().galley(
+        Pos2::new(text_left, row_rect.top() + 5.0),
+        title_galley,
+        title_col,
+    );
+
+    let desc_col = Color32::from_rgb(0xD8, 0xD4, 0xCE);
+    let (desc_galley, desc_truncated) = layout_elided_line(
+        ui,
+        item.description,
+        egui::FontId::proportional(10.5),
+        desc_col,
+        text_max_w,
+    );
+    ui.painter().galley(
+        Pos2::new(text_left, row_rect.top() + 23.0),
+        desc_galley,
+        desc_col,
+    );
+
+    let title_owned = item.title.to_owned();
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, &title_owned));
+
+    let resp = if let Some(tip) = item.tooltip {
+        resp.on_hover_text(tip)
+    } else if title_truncated || desc_truncated {
+        resp.on_hover_text(format!("{}\n{}", item.title, item.description))
     } else {
         resp
     };
     if resp.double_clicked() {
-        action.add_to_canvas = Some(payload.clone());
+        action.add_to_canvas = Some(item.payload.clone());
     }
     if resp.drag_started() {
-        *active_drag = Some(payload.clone());
-        action.drag_started = Some(payload);
+        *active_drag = Some(item.payload.clone());
+        action.drag_started = Some(item.payload);
     }
 }
 
@@ -791,9 +817,9 @@ pub fn show_terminal_panel(
             .show(ui, |ui| {
                 ui.scope(|ui| {
                     let v = &mut ui.style_mut().visuals;
-                    v.widgets.inactive.bg_fill = Color32::from_rgb(0x33, 0x2F, 0x2B);
-                    v.widgets.hovered.bg_fill = Color32::from_rgb(0x4E, 0x48, 0x42);
-                    v.widgets.active.bg_fill = Color32::from_rgb(0x5E, 0x57, 0x50);
+                    v.widgets.inactive.fg_stroke.color = Color32::WHITE;
+                    v.widgets.hovered.fg_stroke.color = Color32::WHITE;
+                    v.widgets.active.fg_stroke.color = Color32::WHITE;
                     ScrollArea::vertical()
                         .id_salt("terminal_scroll")
                         .auto_shrink([false, false])
