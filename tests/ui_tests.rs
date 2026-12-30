@@ -1182,13 +1182,14 @@ fn canvas_minimap_renders_collapses_and_navigates() {
     settle(&mut harness);
     assert!(!harness.state().ui_state.minimap_collapsed);
     assert!(has_label(&harness, "Canvas Minimap Viewport"));
-    for lbl in ["Minimap Zoom In", "Minimap Zoom Out", "Minimap Fit"] {
+    for lbl in ["Minimap Zoom In", "Minimap Zoom Out", "Minimap Center Origin"] {
         assert!(has_label(&harness, lbl), "missing minimap side button: {lbl}");
     }
+    assert!(!has_label(&harness, "Minimap Fit"));
     let mm_collapse = harness.get_by_label("Collapse Minimap").rect();
     let mm_zin = harness.get_by_label("Minimap Zoom In").rect();
     let mm_zout = harness.get_by_label("Minimap Zoom Out").rect();
-    let mm_fit = harness.get_by_label("Minimap Fit").rect();
+    let mm_origin = harness.get_by_label("Minimap Center Origin").rect();
     assert!(
         (mm_zin.width() - 26.0).abs() <= 0.5 && (mm_zin.height() - 26.0).abs() <= 0.5,
         "expected square 26x26 minimap side button, got {mm_zin:?}"
@@ -1196,14 +1197,18 @@ fn canvas_minimap_renders_collapses_and_navigates() {
     assert!(
         (mm_collapse.center().x - mm_zin.center().x).abs() <= 1.0
             && (mm_zin.center().x - mm_zout.center().x).abs() <= 0.5
-            && (mm_zout.center().x - mm_fit.center().x).abs() <= 0.5,
-        "expected Collapse ({:?}), +, −, Fit aligned vertically: {mm_zin:?}, {mm_zout:?}, {mm_fit:?}",
+            && (mm_zout.center().x - mm_origin.center().x).abs() <= 0.5,
+        "expected Collapse ({:?}), +, −, Center Origin aligned vertically: {mm_zin:?}, {mm_zout:?}, {mm_origin:?}",
         mm_collapse.center()
     );
     let zoom_before_mm = harness.state().tabs[0].view.zoom;
     harness.get_by_label("Minimap Zoom In").click();
     settle(&mut harness);
     assert!(harness.state().tabs[0].view.zoom > zoom_before_mm);
+    assert_ne!(harness.state().tabs[0].view.center, egui::Vec2::ZERO);
+    harness.get_by_label("Minimap Center Origin").click();
+    settle(&mut harness);
+    assert_eq!(harness.state().tabs[0].view.center, egui::Vec2::ZERO);
 }
 
 #[test]
@@ -1294,7 +1299,7 @@ fn bottom_right_hand_mode_and_fit_icon_bar() {
     settle(&mut harness);
     assert_eq!(harness.state().last_cursor_icon, egui::CursorIcon::Grab);
     assert!(
-        harness.ctx.output(|o| o.cursor_image.is_some()),
+        harness.output().platform_output.cursor_image.is_some(),
         "expected Hand custom bitmap cursor image on Windows when Hand mode is active"
     );
 
@@ -1303,7 +1308,7 @@ fn bottom_right_hand_mode_and_fit_icon_bar() {
     settle(&mut harness);
     assert!(!harness.state().ui_state.canvas_hand_mode);
     assert!(
-        harness.ctx.output(|o| o.cursor_image.is_none()),
+        harness.output().platform_output.cursor_image.is_none(),
         "expected custom Hand bitmap cursor cleared after switching to Select mode"
     );
     harness.key_press(egui::Key::H);

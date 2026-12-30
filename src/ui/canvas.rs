@@ -527,15 +527,15 @@ fn show_minimap_expanded_panel(
                 }
                 if show_centered_minimap_button(
                     ui,
-                    "Minimap Fit",
-                    "Fit",
+                    "Minimap Center Origin",
+                    "Center Origin (0,0)",
                     BG_SURFACE_CARD,
                     BORDER_SUBTLE,
-                    MinimapBtnVisual::Icon(UiIcon::ZoomFit, 13.0),
+                    MinimapBtnVisual::Icon(UiIcon::CenterOrigin, 13.0),
                 )
                 .clicked()
                 {
-                    tab.zoom_fit();
+                    tab.center_origin();
                 }
             },
         );

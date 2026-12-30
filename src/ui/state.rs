@@ -476,6 +476,10 @@ impl WorkflowTabState {
         self.view.zoom = 1.0;
     }
 
+    pub fn center_origin(&mut self) {
+        self.view.center = Vec2::ZERO;
+    }
+
     pub fn zoom_fit(&mut self) {
         if self.project.nodes.is_empty() {
             self.view = ViewState::default();
