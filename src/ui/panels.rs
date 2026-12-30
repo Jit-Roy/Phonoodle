@@ -486,8 +486,7 @@ fn show_nodes_tab(
         }
     }
     if !rendered_any {
-        ui.add_space(8.0);
-        ui.label(RichText::new("No matching nodes").color(TEXT_MUTED));
+        show_centered_empty_state(ui, "No matching nodes");
     }
 }
 
@@ -499,7 +498,7 @@ fn show_devices_tab(
 ) {
     ui.spacing_mut().item_spacing.y = 3.0;
     if palette.cached_devices.is_empty() {
-        ui.label(RichText::new("No Windows audio devices detected").color(TEXT_MUTED));
+        show_centered_empty_state(ui, "No Windows audio devices detected");
         return;
     }
     let needle = palette.device_filter_text.trim().to_ascii_lowercase();
@@ -557,8 +556,7 @@ fn show_devices_tab(
         );
     }
     if !rendered_any {
-        ui.add_space(8.0);
-        ui.label(RichText::new("No matching devices").color(TEXT_MUTED));
+        show_centered_empty_state(ui, "No matching devices");
     }
 }
 
@@ -584,6 +582,7 @@ fn show_apps_tab(
             .then_with(|| a.exe_name.to_ascii_lowercase().cmp(&b.exe_name.to_ascii_lowercase()))
     });
 
+    let mut rendered_any = false;
     for proc in list {
         let mut desc = format!("PID {}", proc.pid);
         if proc.has_audio_session {
@@ -603,6 +602,7 @@ fn show_apps_tab(
         {
             continue;
         }
+        rendered_any = true;
         let payload = PaletteDragPayload {
             node_type: NodeType::AppCapture,
             device_id: None,
@@ -632,6 +632,9 @@ fn show_apps_tab(
             action,
             active_drag,
         );
+    }
+    if !rendered_any {
+        show_centered_empty_state(ui, "No matching applications");
     }
 }
 
@@ -773,13 +776,12 @@ fn show_workflows_tab(
         .collect();
 
     if saved.is_empty() {
-        ui.add_space(8.0);
         let msg = if needle.is_empty() {
             "No saved workflows yet"
         } else {
             "No matching saved workflows"
         };
-        ui.label(RichText::new(msg).size(11.5).color(TEXT_MUTED));
+        show_centered_empty_state(ui, msg);
         return;
     }
 
@@ -825,8 +827,7 @@ fn show_templates_tab(
         })
         .collect();
     if templates.is_empty() {
-        ui.add_space(8.0);
-        ui.label(RichText::new("No matching templates").color(TEXT_MUTED));
+        show_centered_empty_state(ui, "No matching templates");
         return;
     }
     ui.add_space(4.0);
@@ -1011,13 +1012,13 @@ pub fn show_terminal_panel(
                         .auto_shrink([false, false])
                         .show(ui, |ui| match (ui_state.terminal_tab, tab) {
                             (0, Some(t)) => show_meters_tab(ui, t),
-                            (0, None) => show_terminal_empty_state(ui, "No nodes in workflow"),
+                            (0, None) => show_centered_empty_state(ui, "No nodes in workflow"),
                             (1, Some(t)) => show_connections_tab(ui, t, &mut action),
                             (1, None) => {
-                                show_terminal_empty_state(ui, "No active wires connected")
+                                show_centered_empty_state(ui, "No active wires connected")
                             }
                             (_, Some(t)) => show_logs_tab(ui, t),
-                            (_, None) => show_terminal_empty_state(ui, "No engine logs yet"),
+                            (_, None) => show_centered_empty_state(ui, "No engine logs yet"),
                         });
                 });
             });
@@ -1025,8 +1026,11 @@ pub fn show_terminal_panel(
     action
 }
 
-fn show_terminal_empty_state(ui: &mut Ui, message: &str) {
-    let size = ui.available_size().max(Vec2::new(120.0, 40.0));
+fn show_centered_empty_state(ui: &mut Ui, message: &str) {
+    let size = Vec2::new(
+        ui.available_width().max(120.0),
+        (ui.available_height() - 6.0).max(40.0),
+    );
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.centered_and_justified(|ui| {
@@ -1040,7 +1044,7 @@ fn show_terminal_empty_state(ui: &mut Ui, message: &str) {
 
 fn show_meters_tab(ui: &mut Ui, tab: &WorkflowTabState) {
     if tab.project.nodes.is_empty() {
-        show_terminal_empty_state(ui, "No nodes in workflow");
+        show_centered_empty_state(ui, "No nodes in workflow");
         return;
     }
 
@@ -1145,7 +1149,7 @@ fn paint_stretched_peak_bar(ui: &Ui, x0: f32, cy: f32, bar_w: f32, level: f32) {
 
 fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelAction) {
     if tab.project.connections.is_empty() {
-        show_terminal_empty_state(ui, "No active wires connected");
+        show_centered_empty_state(ui, "No active wires connected");
         return;
     }
 
@@ -1238,7 +1242,7 @@ fn show_connections_tab(ui: &mut Ui, tab: &WorkflowTabState, action: &mut PanelA
 
 fn show_logs_tab(ui: &mut Ui, tab: &WorkflowTabState) {
     if tab.logs.is_empty() {
-        show_terminal_empty_state(ui, "No engine logs yet");
+        show_centered_empty_state(ui, "No engine logs yet");
         return;
     }
     let start = tab.logs.len().saturating_sub(400);

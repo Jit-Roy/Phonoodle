@@ -1725,11 +1725,17 @@ fn close_all_tabs_opens_empty_workspace_with_templates() {
     assert_eq!(harness.state().tabs[0].title, "Untitled Workflow");
     assert!(has_label(&harness, "Add nodes to start"));
 
-    // Switching to "Workflows" still omits open tabs (saved workflows only)
+    // Switching to "Workflows" omits open tabs and centers the empty message inside the palette
     click_activity_item(&mut harness, "Workflows");
     assert_eq!(harness.state().ui_state.palette_tab, 3);
     assert!(!has_label(&harness, "OPEN WORKFLOWS"));
-    assert!(has_label(&harness, "No saved workflows yet"));
+    let pal_rect = harness.state().last_palette_rect;
+    let empty_wf = harness.get_by_label("No saved workflows yet").rect();
+    assert!(
+        (empty_wf.center().x - pal_rect.center().x).abs() <= 16.0
+            && empty_wf.center().y > pal_rect.min.y + 120.0,
+        "expected 'No saved workflows yet' centered in palette ({empty_wf:?} inside {pal_rect:?})"
+    );
 
     // Closing via Ctrl+W returns to Empty Workspace launcher; typing opens floating search dropdown
     harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::W);
