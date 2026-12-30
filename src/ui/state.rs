@@ -618,8 +618,8 @@ impl WorkflowTabState {
 #[must_use]
 pub fn node_min_width(node_type: NodeType) -> f32 {
     match node_type {
-        NodeType::AudioPlayer => 264.0,
-        NodeType::Equalizer | NodeType::FileRecording | NodeType::ChannelMap => 240.0,
+        NodeType::AudioPlayer => 230.0,
+        NodeType::Equalizer | NodeType::FileRecording | NodeType::ChannelMap => 210.0,
         _ => NODE_MIN_WIDTH,
     }
 }
@@ -643,25 +643,25 @@ fn estimate_node_size_inner(node: &NodeModel, collapsed: bool, has_warning: bool
         .max(node_min_width(node.node_type));
     let port_rows = spec.input_ports.len().max(spec.output_ports.len());
     let ports_h = if port_rows <= 1 {
-        8.0
+        6.0
     } else {
-        6.0 + port_rows as f32 * NODE_PORT_ROW_HEIGHT
+        5.0 + port_rows as f32 * NODE_PORT_ROW_HEIGHT
     };
     if collapsed {
         return (width, NODE_HEADER_HEIGHT + ports_h + NODE_FOOTER_HEIGHT);
     }
-    let warn_extra = if has_warning { 22.0 } else { 0.0 };
+    let warn_extra = if has_warning { 20.0 } else { 0.0 };
     let body_h = match node.node_type {
-        NodeType::AudioPlayer => 72.0,
-        NodeType::Equalizer => 152.0,
-        NodeType::SpeakerOutput | NodeType::VirtualOutput => 88.0 + warn_extra,
-        NodeType::MicInput | NodeType::VirtualInput => 62.0 + warn_extra,
-        NodeType::SystemCapture | NodeType::Mute => 32.0,
-        NodeType::AppCapture => 62.0,
-        NodeType::FileRecording => 64.0,
-        NodeType::Volume | NodeType::Mixer => 62.0,
-        NodeType::Gain => 62.0,
-        NodeType::ChannelMap => 66.0,
+        NodeType::AudioPlayer => 65.0,
+        NodeType::Equalizer => 135.0,
+        NodeType::SpeakerOutput | NodeType::VirtualOutput => 75.0 + warn_extra,
+        NodeType::MicInput | NodeType::VirtualInput => 55.0 + warn_extra,
+        NodeType::SystemCapture | NodeType::Mute => 30.0,
+        NodeType::AppCapture => 55.0,
+        NodeType::FileRecording => 55.0,
+        NodeType::Volume | NodeType::Mixer => 55.0,
+        NodeType::Gain => 55.0,
+        NodeType::ChannelMap => 60.0,
         NodeType::Splitter | NodeType::StereoToMono | NodeType::MonoToStereo => 0.0,
     };
     let h = NODE_HEADER_HEIGHT + ports_h + body_h + NODE_FOOTER_HEIGHT;

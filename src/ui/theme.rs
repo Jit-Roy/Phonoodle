@@ -65,13 +65,13 @@ pub const CLOSE_BTN_HOVER_FG: Color32 = Color32::from_rgb(0xF2, 0x9A, 0x94);
 pub const WIN_CLOSE_RED: Color32 = Color32::from_rgb(0xE8, 0x11, 0x23);
 pub const WIN_CLOSE_PRESSED: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x1C);
 
-/// Canvas node geometry constants matching Phonoodle Python's `canvas.py`.
-pub const NODE_DEFAULT_WIDTH: f32 = 268.0;
-pub const NODE_MIN_WIDTH: f32 = 224.0;
-pub const NODE_HEADER_HEIGHT: f32 = 36.0;
-pub const NODE_PORT_ROW_HEIGHT: f32 = 20.0;
-pub const NODE_FOOTER_HEIGHT: f32 = 12.0;
-pub const PORT_RADIUS: f32 = 4.5;
+/// Canvas node geometry constants (multiples of 5 for clean 100% default scale).
+pub const NODE_DEFAULT_WIDTH: f32 = 230.0;
+pub const NODE_MIN_WIDTH: f32 = 195.0;
+pub const NODE_HEADER_HEIGHT: f32 = 30.0;
+pub const NODE_PORT_ROW_HEIGHT: f32 = 18.0;
+pub const NODE_FOOTER_HEIGHT: f32 = 10.0;
+pub const PORT_RADIUS: f32 = 4.0;
 
 /// Apply Phonoodle's Warm Obsidian & Amber-Gold visual theme to `egui::Context`.
 pub fn apply_studio_theme(ctx: &egui::Context) {
@@ -247,15 +247,15 @@ pub fn studio_checkbox(
     scale: f32,
 ) -> Response {
     let scale = scale.clamp(0.65, 1.5);
-    let box_sz = 14.0 * scale;
-    let gap = 7.0 * scale;
+    let box_sz = 12.0 * scale;
+    let gap = 6.0 * scale;
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         egui::FontId::proportional(font_sz),
         TEXT_SECONDARY,
     );
     let total_w = (box_sz + gap + galley.size().x + 2.0).max(box_sz + 8.0);
-    let total_h = (18.0 * scale).max(galley.size().y + 2.0);
+    let total_h = (16.0 * scale).max(galley.size().y + 2.0);
     let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click());
 
     if resp.clicked() {
@@ -331,11 +331,11 @@ pub fn studio_slider(
     scale: f32,
 ) -> Response {
     let scale = scale.clamp(0.65, 1.5);
-    let h = 18.0 * scale;
+    let h = 16.0 * scale;
     let (rect, mut resp) =
         ui.allocate_exact_size(Vec2::new(width.max(36.0), h), Sense::click_and_drag());
     let span = (max - min).max(1e-6);
-    let r_handle = (5.5 * scale).clamp(3.5, 9.0);
+    let r_handle = (5.0 * scale).clamp(3.0, 8.0);
     let track_left = rect.left() + r_handle;
     let track_right = (rect.right() - r_handle).max(track_left + 4.0);
     let track_w = track_right - track_left;
@@ -353,7 +353,7 @@ pub fn studio_slider(
 
     let frac = ((*value - min) / span).clamp(0.0, 1.0);
     let cy = rect.center().y;
-    let groove_h = (4.0 * scale).clamp(2.5, 6.0);
+    let groove_h = (3.5 * scale).clamp(2.2, 5.5);
     let groove_rect = Rect::from_min_max(
         Pos2::new(track_left, cy - groove_h * 0.5),
         Pos2::new(track_right, cy + groove_h * 0.5),
@@ -644,7 +644,7 @@ pub fn studio_combo_box(
     scale: f32,
 ) -> Option<usize> {
     let scale = scale.clamp(0.65, 1.5);
-    let btn_h = (22.0 * scale).clamp(16.0, 32.0);
+    let btn_h = (19.0 * scale).clamp(14.0, 28.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width.max(48.0), btn_h), Sense::click());
     let popup_id = egui::Popup::default_response_id(&resp);
     let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
@@ -669,16 +669,16 @@ pub fn studio_combo_box(
         egui::StrokeKind::Inside,
     );
 
-    let chevron_sz = (12.0 * scale).clamp(9.0, 16.0);
+    let chevron_sz = (10.5 * scale).clamp(8.0, 15.0);
     let chev_rect = Rect::from_center_size(
-        Pos2::new(rect.right() - 11.0 * scale, rect.center().y),
+        Pos2::new(rect.right() - 9.5 * scale, rect.center().y),
         Vec2::splat(chevron_sz),
     );
     ui_icon_image(UiIcon::ChevronDown, chevron_sz).paint_at(ui, chev_rect);
 
     let label_rect = Rect::from_min_max(
-        Pos2::new(rect.left() + 8.0 * scale, rect.top() + 1.0),
-        Pos2::new(chev_rect.left() - 4.0 * scale, rect.bottom() - 1.0),
+        Pos2::new(rect.left() + 7.0 * scale, rect.top() + 1.0),
+        Pos2::new(chev_rect.left() - 3.5 * scale, rect.bottom() - 1.0),
     );
     let (galley, combo_truncated) = layout_elided_line(
         ui,

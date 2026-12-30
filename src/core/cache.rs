@@ -52,6 +52,10 @@ pub struct UiStateCache {
     pub terminal_height: f32,
     #[serde(default)]
     pub terminal_tab: usize,
+    #[serde(default)]
+    pub minimap_collapsed: bool,
+    #[serde(default)]
+    pub canvas_hand_mode: bool,
 }
 
 const fn default_win_x() -> f32 {
@@ -90,6 +94,8 @@ impl Default for UiStateCache {
             terminal_visible: true,
             terminal_height: default_terminal_h(),
             terminal_tab: 0,
+            minimap_collapsed: false,
+            canvas_hand_mode: false,
         }
     }
 }

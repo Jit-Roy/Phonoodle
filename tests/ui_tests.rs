@@ -38,8 +38,8 @@ fn parity_titlebar_docks_and_all_palette_pages() {
     assert!(!has_label(&harness, "Node Palette"));
     assert!(has_label(&harness, "Terminal"));
 
-    // 3. Floating bottom-right canvas zoom bar
-    for lbl in ["Fit", "−", "100%", "+"] {
+    // 3. Floating bottom-right canvas zoom & hand tool bar
+    for lbl in ["Canvas Pointer Mode", "Canvas Mode Menu", "Fit", "−", "100%", "+"] {
         assert!(has_label(&harness, lbl), "missing floating bar button: {lbl}");
     }
 
@@ -1089,3 +1089,225 @@ fn node_card_edges_show_resize_cursors_and_resize_dimensions() {
     let new_h = harness.state().tabs[0].project.nodes[&eq_id].height.unwrap_or(0.0);
     assert!(new_h > init_h + 20.0, "expected height > {}, got {new_h}", init_h + 20.0);
 }
+
+#[test]
+fn canvas_minimap_renders_collapses_and_navigates() {
+    let mut harness = test_harness();
+    let far_id = {
+        let tab = &mut harness.state_mut().tabs[0];
+        let a = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::AudioPlayer,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(-200.0, -80.0),
+        );
+        let b = tab.add_node_at(
+            PaletteDragPayload {
+                node_type: NodeType::SpeakerOutput,
+                device_id: None,
+                device_name: None,
+                pid: None,
+                process_name: None,
+            },
+            egui::pos2(2400.0, 1200.0),
+        );
+        let _ = tab.project.add_connection(a, 0, b, 0);
+        tab.selected_nodes.insert(a);
+        b
+    };
+    settle(&mut harness);
+
+    let st = harness.state();
+    let mm_rect = st.last_minimap_rect;
+    let pal_rect = st.last_palette_rect;
+    let term_rect = st.last_terminal_rect;
+    let zoom_fit = harness.get_by_label("Fit").rect();
+    assert!(
+        mm_rect.min.x >= pal_rect.max.x && mm_rect.max.y <= term_rect.min.y + 1.0,
+        "expected Minimap inside canvas bottom-left ({mm_rect:?}, palette={pal_rect:?}, term={term_rect:?})"
+    );
+    assert!(
+        mm_rect.max.x < zoom_fit.min.x,
+        "expected Minimap ({mm_rect:?}) not to overlap floating zoom bar ({zoom_fit:?})"
+    );
+    assert!(has_label(&harness, "Minimap"));
+    assert!(has_label(&harness, "Canvas Minimap Viewport"));
+
+    // Clicking inside the lower-right region of the minimap jumps toward the far node
+    let vp_rect = harness.get_by_label("Canvas Minimap Viewport").rect();
+    let before_center = harness.state().tabs[0].view.center;
+    let target_pt = egui::pos2(vp_rect.right() - 14.0, vp_rect.bottom() - 14.0);
+    harness.hover_at(target_pt);
+    harness.step();
+    harness.drag_at(target_pt);
+    harness.step();
+    let mid_drag = harness.state().tabs[0].view.center;
+    harness.hover_at(vp_rect.right_bottom() - egui::vec2(8.0, 8.0));
+    harness.step();
+    harness.drop_at(vp_rect.right_bottom() - egui::vec2(8.0, 8.0));
+    settle(&mut harness);
+    let after_center = harness.state().tabs[0].view.center;
+    assert!(
+        after_center.x > before_center.x + 400.0 && after_center.y > before_center.y + 200.0,
+        "expected minimap click/drag to jump toward far node {far_id} ({before_center:?} -> {mid_drag:?} -> {after_center:?})"
+    );
+
+    // Collapsing switches to compact corner bar and expanding restores viewport map
+    let expanded_h = harness.state().last_minimap_rect.height();
+    harness.get_by_label("Collapse Minimap").click();
+    settle(&mut harness);
+    assert!(harness.state().ui_state.minimap_collapsed);
+    assert!(!has_label(&harness, "Canvas Minimap Viewport"));
+    assert!(has_label(&harness, "Expand Minimap"));
+    let collapsed_mm_rect = harness.state().last_minimap_rect;
+    assert!(collapsed_mm_rect.height() < expanded_h * 0.5);
+    let minimap_lbl_rect = harness.get_by_label("Minimap").rect();
+    let expand_btn_rect = harness.get_by_label("Expand Minimap").rect();
+    assert!(
+        (minimap_lbl_rect.center().y - expand_btn_rect.center().y).abs() <= 1.5,
+        "expected collapsed Minimap label ({:.1}) and arrow button ({:.1}) vertically centered",
+        minimap_lbl_rect.center().y,
+        expand_btn_rect.center().y
+    );
+    assert!(
+        (collapsed_mm_rect.max.x - expand_btn_rect.max.x) <= 12.0,
+        "expected arrow button ({expand_btn_rect:?}) aligned near right edge of collapsed Minimap ({collapsed_mm_rect:?})"
+    );
+
+    harness.get_by_label("Expand Minimap").click();
+    settle(&mut harness);
+    assert!(!harness.state().ui_state.minimap_collapsed);
+    assert!(has_label(&harness, "Canvas Minimap Viewport"));
+    for lbl in ["Minimap Zoom In", "Minimap Zoom Out", "Minimap Fit"] {
+        assert!(has_label(&harness, lbl), "missing minimap side button: {lbl}");
+    }
+    let mm_collapse = harness.get_by_label("Collapse Minimap").rect();
+    let mm_zin = harness.get_by_label("Minimap Zoom In").rect();
+    let mm_zout = harness.get_by_label("Minimap Zoom Out").rect();
+    let mm_fit = harness.get_by_label("Minimap Fit").rect();
+    assert!(
+        (mm_zin.width() - 26.0).abs() <= 0.5 && (mm_zin.height() - 26.0).abs() <= 0.5,
+        "expected square 26x26 minimap side button, got {mm_zin:?}"
+    );
+    assert!(
+        (mm_collapse.center().x - mm_zin.center().x).abs() <= 1.0
+            && (mm_zin.center().x - mm_zout.center().x).abs() <= 0.5
+            && (mm_zout.center().x - mm_fit.center().x).abs() <= 0.5,
+        "expected Collapse ({:?}), +, −, Fit aligned vertically: {mm_zin:?}, {mm_zout:?}, {mm_fit:?}",
+        mm_collapse.center()
+    );
+    let zoom_before_mm = harness.state().tabs[0].view.zoom;
+    harness.get_by_label("Minimap Zoom In").click();
+    settle(&mut harness);
+    assert!(harness.state().tabs[0].view.zoom > zoom_before_mm);
+}
+
+#[test]
+fn bottom_right_hand_mode_and_fit_icon_bar() {
+    let mut harness = test_harness();
+    harness.ctx.all_styles_mut(|s| s.interaction.tooltip_delay = 0.0);
+    let node_id = harness.state_mut().tabs[0].add_node_at(
+        PaletteDragPayload {
+            node_type: NodeType::Volume,
+            device_id: None,
+            device_name: None,
+            pid: None,
+            process_name: None,
+        },
+        egui::pos2(0.0, 0.0),
+    );
+    settle(&mut harness);
+
+    let hand_rect = harness.get_by_label("Canvas Pointer Mode").rect();
+    let menu_rect = harness.get_by_label("Canvas Mode Menu").rect();
+    let fit_rect = harness.get_by_label("Fit").rect();
+    assert!(
+        hand_rect.max.x < menu_rect.max.x && menu_rect.max.x < fit_rect.min.x,
+        "expected Hand tool selector ({hand_rect:?}, {menu_rect:?}) left of Fit ({fit_rect:?})"
+    );
+
+    harness.hover_at(fit_rect.center());
+    for _ in 0..4 {
+        harness.step();
+    }
+    assert!(
+        count_label(&harness, "Fit") >= 2,
+        "expected hover tooltip 'Fit' on Fit icon button"
+    );
+    harness.hover_at(egui::pos2(500.0, 400.0));
+    harness.step();
+
+    // Default mode is Select (false); menu shows Select (V) and Hand (H)
+    assert!(!harness.state().ui_state.canvas_hand_mode);
+    harness.get_by_label("Canvas Mode Menu").click();
+    settle(&mut harness);
+    assert!(has_label(&harness, "Select") && has_label(&harness, "Hand"));
+    harness.get_by_label("Hand").click();
+    settle(&mut harness);
+    assert!(harness.state().ui_state.canvas_hand_mode);
+
+    // In Hand mode, clicking or dragging directly over a node MUST NOT select or move the node
+    harness.state_mut().tabs[0].selected_nodes.clear();
+    settle(&mut harness);
+    let (node_screen_center, node_world_before, cam_before) = {
+        let st = harness.state();
+        let canvas_rect = egui::Rect::from_min_max(
+            egui::pos2(st.last_palette_rect.max.x, st.last_tabbar_rect.max.y),
+            egui::pos2(1380.0, st.last_terminal_rect.min.y),
+        );
+        let tab = &st.tabs[0];
+        let n = &tab.project.nodes[&node_id];
+        let sz = phonoodle::ui::state::estimate_node_size_with_devices(
+            n,
+            false,
+            &tab.cached_devices,
+        );
+        let c = phonoodle::ui::canvas::world_to_screen(
+            canvas_rect,
+            &tab.view,
+            egui::pos2(n.x + sz.0 * 0.5, n.y + 12.0),
+        );
+        (c, (n.x, n.y), tab.view.center)
+    };
+    harness.hover_at(node_screen_center);
+    harness.step();
+    harness.drag_at(node_screen_center);
+    harness.step();
+    harness.hover_at(node_screen_center + egui::vec2(50.0, 20.0));
+    harness.step();
+    harness.drop_at(node_screen_center + egui::vec2(50.0, 20.0));
+    settle(&mut harness);
+    assert!(
+        harness.state().tabs[0].selected_nodes.is_empty(),
+        "expected node NOT to be selected while Hand mode is active"
+    );
+    let n_after = &harness.state().tabs[0].project.nodes[&node_id];
+    assert_eq!((n_after.x, n_after.y), node_world_before);
+    assert_ne!(harness.state().tabs[0].view.center, cam_before);
+
+    // Hovering empty canvas or node in Hand mode applies the custom Hand bitmap cursor
+    harness.hover_at(egui::pos2(600.0, 300.0));
+    settle(&mut harness);
+    assert_eq!(harness.state().last_cursor_icon, egui::CursorIcon::Grab);
+    assert!(
+        harness.ctx.output(|o| o.cursor_image.is_some()),
+        "expected Hand custom bitmap cursor image on Windows when Hand mode is active"
+    );
+
+    // Shortcuts V (Select) and H (Hand) toggle mode cleanly (and clear hand cursor in Select)
+    harness.key_press(egui::Key::V);
+    settle(&mut harness);
+    assert!(!harness.state().ui_state.canvas_hand_mode);
+    assert!(
+        harness.ctx.output(|o| o.cursor_image.is_none()),
+        "expected custom Hand bitmap cursor cleared after switching to Select mode"
+    );
+    harness.key_press(egui::Key::H);
+    settle(&mut harness);
+    assert!(harness.state().ui_state.canvas_hand_mode);
+}
+

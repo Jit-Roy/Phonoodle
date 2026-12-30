@@ -54,6 +54,7 @@ pub struct PhonoodleApp {
     pub last_tabbar_rect: egui::Rect,
     pub last_terminal_rect: egui::Rect,
     pub last_statusbar_rect: egui::Rect,
+    pub last_minimap_rect: egui::Rect,
     pub last_cursor_icon: egui::CursorIcon,
 }
 
@@ -112,6 +113,7 @@ impl PhonoodleApp {
             last_tabbar_rect: egui::Rect::NOTHING,
             last_terminal_rect: egui::Rect::NOTHING,
             last_statusbar_rect: egui::Rect::NOTHING,
+            last_minimap_rect: egui::Rect::NOTHING,
             last_cursor_icon: egui::CursorIcon::Default,
         }
     }
@@ -144,8 +146,19 @@ impl PhonoodleApp {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        let mut tool_mode_req: Option<bool> = None;
         let cmd = ctx.input(|i| {
             let m = i.modifiers;
+            if !m.any() {
+                if i.key_pressed(Key::V) {
+                    tool_mode_req = Some(false);
+                    return TitlebarCommand::None;
+                }
+                if i.key_pressed(Key::H) {
+                    tool_mode_req = Some(true);
+                    return TitlebarCommand::None;
+                }
+            }
             if i.key_pressed(Key::F5) {
                 return TitlebarCommand::RefreshDevices;
             }
@@ -198,6 +211,12 @@ impl PhonoodleApp {
             }
             TitlebarCommand::None
         });
+        if let Some(hand_mode) = tool_mode_req
+            && self.ui_state.canvas_hand_mode != hand_mode
+        {
+            self.ui_state.canvas_hand_mode = hand_mode;
+            self.mark_cache_dirty();
+        }
         if cmd != TitlebarCommand::None {
             self.execute_command(ctx, cmd);
         }
@@ -960,6 +979,7 @@ impl PhonoodleApp {
     /// Runs one complete UI pass of Phonoodle Studio.
     pub fn render_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        ctx.set_cursor_image(None);
         if self.last_poll.elapsed() >= Duration::from_millis(60) {
             self.last_poll = Instant::now();
             self.current_tab_mut().poll_runtime();
@@ -1049,6 +1069,8 @@ impl PhonoodleApp {
         self.render_bottom_terminal(ui, can_sync_dock_sizes);
 
         let clip_avail = self.clipboard.is_some();
+        let minimap_collapsed = self.ui_state.minimap_collapsed;
+        let hand_pan_mode = self.ui_state.canvas_hand_mode;
         let canvas_action = CentralPanel::no_frame()
             .show(ui, |ui| {
                 show_patchbay_canvas(
@@ -1056,9 +1078,20 @@ impl PhonoodleApp {
                     &mut self.tabs[self.active_tab],
                     &mut self.active_drag,
                     clip_avail,
+                    minimap_collapsed,
+                    hand_pan_mode,
                 )
             })
             .inner;
+        self.last_minimap_rect = canvas_action.minimap_rect;
+        if canvas_action.toggle_minimap_requested {
+            self.ui_state.minimap_collapsed = !self.ui_state.minimap_collapsed;
+            self.mark_cache_dirty();
+        }
+        if let Some(next_hand_mode) = canvas_action.set_hand_mode {
+            self.ui_state.canvas_hand_mode = next_hand_mode;
+            self.mark_cache_dirty();
+        }
         if canvas_action.copy_requested {
             self.execute_command(&ctx, TitlebarCommand::Copy);
         }
