@@ -108,7 +108,7 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
             }
         }
 
-        let term_h = 44.0;
+        let term_h = 52.0;
         let spacer_h = (ui.available_height() - term_h - 6.0).max(0.0);
         if spacer_h > 0.0 {
             ui.add_space(spacer_h);
@@ -126,15 +126,25 @@ pub fn show_activity_bar(ui: &mut Ui, ui_state: &mut UiStateCache) {
         };
         if term_hov && !term_active {
             ui.painter().rect_filled(
-                term_rect.shrink2(Vec2::new(6.0, 4.0)),
+                term_rect.shrink2(Vec2::new(4.0, 2.0)),
                 CornerRadius::same(6),
                 Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 8),
             );
         }
-        let term_icon_rect = Rect::from_center_size(term_rect.center(), Vec2::splat(20.0));
+        let term_icon_rect = Rect::from_center_size(
+            Pos2::new(term_rect.center().x, term_rect.top() + 19.0),
+            Vec2::splat(20.0),
+        );
         ui_icon_image(UiIcon::Terminal, 20.0)
             .tint(term_tint)
             .paint_at(ui, term_icon_rect);
+        ui.painter().text(
+            Pos2::new(term_rect.center().x, term_rect.top() + 39.0),
+            egui::Align2::CENTER_CENTER,
+            "Terminal",
+            egui::FontId::proportional(10.0),
+            term_tint,
+        );
         let term_resp = term_resp
             .on_hover_text("Open / Close Meters, Status & Logs Terminal (Ctrl+`)")
             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1029,7 +1039,7 @@ pub fn show_terminal_panel(
 fn show_centered_empty_state(ui: &mut Ui, message: &str) {
     let size = Vec2::new(
         ui.available_width().max(120.0),
-        (ui.available_height() - 6.0).max(40.0),
+        (ui.available_height() - 16.0).max(40.0),
     );
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {

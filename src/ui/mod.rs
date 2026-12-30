@@ -274,13 +274,6 @@ impl PhonoodleApp {
             if m.matches_logically(Modifiers::CTRL | Modifiers::SHIFT) && i.key_pressed(Key::S) {
                 return TitlebarCommand::SaveFileAs;
             }
-            let has_ctrl = (m.ctrl || m.command) && !m.alt;
-            if has_ctrl && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)) {
-                return TitlebarCommand::ZoomIn;
-            }
-            if has_ctrl && i.key_pressed(Key::Minus) {
-                return TitlebarCommand::ZoomOut;
-            }
             if m.matches_logically(Modifiers::CTRL) {
                 if i.key_pressed(Key::S) {
                     return TitlebarCommand::SaveFile;

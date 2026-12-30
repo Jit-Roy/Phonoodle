@@ -1624,19 +1624,30 @@ fn ctrl_zoom_updates_cache_state_and_hand_cursor_is_20px() {
     settle(&mut harness);
     assert_eq!(harness.state().tabs[0].project.nodes.len(), 2);
 
-    // Ctrl+= and Ctrl+Shift+= (Ctrl+Plus) update view zoom + cache
-    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Equals);
+    // Ctrl+= / Ctrl+Shift+= / Ctrl+- scale only the App UI & cache, leaving canvas zoom at 100%
+    let ui_zoom_before = harness.state().ui_state.ui_zoom_factor;
+    let ctrl_cmd = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
+    harness.key_press_modifiers(ctrl_cmd, egui::Key::Equals);
     settle(&mut harness);
-    assert!(harness.state().tabs[0].view.zoom > 1.0);
-    let zoom_after_eq = harness.state().tabs[0].view.zoom;
-    harness.key_press_modifiers(
-        egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
-        egui::Key::Equals,
+    assert!(
+        (harness.state().tabs[0].view.zoom - 1.0).abs() < 1e-4,
+        "expected canvas zoom to remain unchanged at 1.0 on Ctrl+="
     );
+    let ui_zoom_after_eq = harness.state().ui_state.ui_zoom_factor;
+    assert!(
+        ui_zoom_after_eq > ui_zoom_before,
+        "expected Ctrl+= to scale App UI ({ui_zoom_before} -> {ui_zoom_after_eq})"
+    );
+    harness.key_press_modifiers(ctrl_cmd, egui::Key::Minus);
     settle(&mut harness);
-    assert!(harness.state().tabs[0].view.zoom > zoom_after_eq);
-    let tab_cache = harness.state().tabs[0].to_cache();
-    assert!(tab_cache.view_state.expect("view cache").zoom > 1.0);
+    assert!(
+        (harness.state().tabs[0].view.zoom - 1.0).abs() < 1e-4,
+        "expected canvas zoom to remain unchanged at 1.0 on Ctrl+-"
+    );
+    assert!(
+        harness.state().ui_state.ui_zoom_factor < ui_zoom_after_eq,
+        "expected Ctrl+- to shrink App UI"
+    );
 
     // Delete works even after clicking a widget inside the node
     harness.key_press(egui::Key::Delete);

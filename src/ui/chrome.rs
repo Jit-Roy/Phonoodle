@@ -311,7 +311,6 @@ fn show_menus_inner(
         ui.spacing_mut().item_spacing.y = 2.0;
         if MenuItem::new("Zoom In")
             .icon(UiIcon::ZoomIn)
-            .shortcut("Ctrl+=")
             .enabled(has_tab)
             .ui(ui)
             .clicked()
@@ -321,7 +320,6 @@ fn show_menus_inner(
         }
         if MenuItem::new("Zoom Out")
             .icon(UiIcon::ZoomOut)
-            .shortcut("Ctrl+-")
             .enabled(has_tab)
             .ui(ui)
             .clicked()
